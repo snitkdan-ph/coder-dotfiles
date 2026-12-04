@@ -18,7 +18,7 @@ Registered once with `hogli devbox:setup --configure-dotfiles`. Borrows the bubb
 - `install-bubblewrap.sh` (backgrounded, passwordless sudo + apt): installs bubblewrap and activates its AppArmor profile so the Codex CLI sandbox works. Without it Codex warns on every run and falls back to a bundled bubblewrap; Ubuntu 24.04 ships neither the package nor an active profile. Skipped once `bwrap --dev-bind / / true` passes.
 - `install-agent-env.sh` (run by `install-tools.sh` after Claude and Codex): everything T3 and the agents need beyond the CLIs, so a new box comes up like the old hand-built ones:
   - The [orchestration devbox kit](https://github.com/Silthus/orchestration-devbox-kit), cloned to `~/dev/orchestration-kit` at a pinned commit, plus `agent-env/patches/orchestration-kit.patch` (PR comments start with their content, without a callout naming the model). Its `install.sh` links 31 planning skills into `~/.claude/skills` and `~/.agents/skills` plus the `orchestration.md` rule, and its scripts install Bun, the login-shell session env, and the Tailscale subnet-route guard (cron, every 5 minutes)
-  - Tailscale from its apt repo, with `tailscaled` enabled
+  - Tailscale from its apt repo, with `tailscaled` enabled, joined to the tailnet with the `TAILSCALE_AUTHKEY` secret when the box is logged out
   - T3 Code nightly as the `t3code` user service on `127.0.0.1:3773` with lingering, published at `https://<box>.<tailnet>.ts.net:60001` once Tailscale is logged in (the kit's `t3-headless.sh`, skipped when its `doctor` passes)
   - `~/dev/design-project` (a `PostHog/billing` clone) registered as the T3 project, with orchestration issues going to `snitkdan-ph/billing-design-issues`
   - The Antigravity CLI (`agy`) and the `~/.local/share/agy-t3/agy` shim T3 uses for Pay As You Go. On a box where T3 has never run, T3's settings are seeded to use the shim
@@ -60,6 +60,7 @@ The shared `posthog-linux` template owns the base machine, code-server, AgentAPI
 | `POSTHOG_API_KEY` | env var (Codex); copied into `~/.claude.json` (Claude) | PostHog MCP auth for both agents; a personal API key created with the **MCP Server** preset (`phx_...`). Claude falls back to OAuth (`claude mcp login posthog` per box) when unset |
 | `GRAFANA_TOKEN_US`, `GRAFANA_TOKEN_EU` | env var; written to `~/.config/grafana/token-<region>` | Grafana MCP auth for both agents (prod-us / prod-eu service account tokens; Viewer is enough, both run read-only). Set from the Mac Keychain: `security find-generic-password -s grafana-service-account-token-us -w > f && hogli devbox:secret:set GRAFANA_TOKEN_US --file f && rm f` |
 | `SLACK_MCP_TOKEN` | env var | Slack MCP for Codex; from an approved Slack app with MCP access |
+| `TAILSCALE_AUTHKEY` | env var; written to a temporary 600 file for `tailscale up` | Joins a logged-out box to the tailnet on startup. A **reusable**, **non-ephemeral** auth key from the Tailscale admin console (Settings → Keys → Generate auth key), pre-approved if the tailnet requires device approval. Keys last at most 90 days, but a box that has joined stays joined, so an expired key only matters for the next new box |
 
 Codex has no secret. Each box signs in once with `codex login --device-auth` (see below).
 
@@ -141,7 +142,7 @@ Sources: [Codex MCP](https://learn.chatgpt.com/docs/extend/mcp),
 
 ## Other manual setup on a new box
 
-- Tailscale: run `sudo tailscale up --operator=$USER --accept-routes=false` once and open the login link, then restart the box (or rerun `install-tools.sh`) so T3 gets published on :60001. Then pair T3 on the Mac: on the box `t3 pair --tailscale --tailscale-serve-port 60001 --ttl 30m --label Desktop`, and paste the link into T3's Settings → Connections → Add environment
+- Tailscale: automatic when the `TAILSCALE_AUTHKEY` secret is set. Without it (or with an expired key), run `sudo tailscale up --operator=$USER --accept-routes=false` once and open the login link, then restart the box (or rerun `install-tools.sh`) so T3 gets published on :60001. Then pair T3 on the Mac: on the box `t3 pair --tailscale --tailscale-serve-port 60001 --ttl 30m --label Desktop`, and paste the link into T3's Settings → Connections → Add environment
 - Antigravity: run `agy` once and sign in (business account, Pay As You Go, project `posthog`, region `us`)
 - `~/billing/.env` from the 1Password item "Local billing environment vars", then `source .env && ./billy migrate && ./billy start`
 - Codex: run `codex login --device-auth` once per box and approve the code at the URL it prints. Don't copy `auth.json` from the Mac or another box. Codex refresh tokens are single-use, so whichever machine refreshes first logs the others out (a 401 on every request). This is why the old `CODEX_AUTH_JSON` file secret is disabled. Check with a real call (`codex exec --skip-git-repo-check "reply with exactly: ok"`), since `codex login status` only checks that the file exists.

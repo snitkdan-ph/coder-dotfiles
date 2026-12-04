@@ -85,23 +85,8 @@ fi
 if command -v tailscale >/dev/null 2>&1; then
   sudo -n systemctl enable --now tailscaled >/dev/null 2>&1 || say "tailscaled enable FAILED"
   [ -f "$KIT/scripts/tailscale-routes.sh" ] && { sh "$KIT/scripts/tailscale-routes.sh" install >/dev/null || say "tailscale route guard FAILED"; }
-  # Join the tailnet unattended with the TAILSCALE_AUTHKEY Coder secret (a reusable, non-ephemeral
-  # key). Only a logged-out box uses it: a joined node keeps its own identity across restarts, so
-  # the key expiring later only affects new boxes. The key reaches tailscale through a 600 file,
-  # never the command line, where ps would show it.
-  if ! tailscale status >/dev/null 2>&1 && [ -n "${TAILSCALE_AUTHKEY:-}" ]; then
-    keyfile=$(mktemp)
-    chmod 600 "$keyfile"
-    printf '%s' "$TAILSCALE_AUTHKEY" > "$keyfile"
-    if sudo -n tailscale up --auth-key="file:$keyfile" --operator="$USER" --accept-routes=false --timeout=90s >/dev/null 2>&1; then
-      say "tailscale joined the tailnet with TAILSCALE_AUTHKEY"
-    else
-      say "tailscale up with TAILSCALE_AUTHKEY FAILED (expired or revoked key? replace the secret and restart)"
-    fi
-    rm -f "$keyfile"
-  fi
   if ! tailscale status >/dev/null 2>&1; then
-    say "ACTION: Tailscale is logged out. Set the TAILSCALE_AUTHKEY secret and restart, or run once: sudo tailscale up --operator=\$USER --accept-routes=false"
+    say "ACTION: Tailscale is logged out. Run once: sudo tailscale up --operator=\$USER --accept-routes=false, then restart the box"
   fi
 fi
 

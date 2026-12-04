@@ -1,0 +1,18 @@
+#!/bin/bash
+# T3 Code -> Antigravity shim. T3 launches its Antigravity runtime as
+#   agy acp --gemini-dir <T3 profile> --app-data-dir antigravity-acp
+# with GEMINI_HOME / AGY_ACP_FORCE_FILE_STORAGE pointing at T3's own profile, whose sign-in flow
+# can't pick the Pay As You Go billing model. This shim reuses the Antigravity CLI's own sign-in
+# instead (keychain + ~/.gemini/antigravity-cli: business account, Pay As You Go, project posthog).
+# Set as the Antigravity "Binary path" in T3 settings. Sign in/out with `agy` in a terminal.
+unset GEMINI_HOME AGY_ACP_FORCE_FILE_STORAGE
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --gemini-dir|--app-data-dir) shift 2 ;;
+    --gemini-dir=*|--app-data-dir=*) shift ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+if [ "${args[0]:-}" = "acp" ]; then args=(acp --app-data-dir antigravity-cli "${args[@]:1}"); fi
+exec "$HOME/.local/bin/agy" "${args[@]}"

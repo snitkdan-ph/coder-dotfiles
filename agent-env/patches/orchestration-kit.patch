@@ -1,0 +1,19 @@
+diff --git a/home/.agents/skills/leaving-pr-comments/SKILL.md b/home/.agents/skills/leaving-pr-comments/SKILL.md
+index 5c39c04..935d4d9 100644
+--- a/home/.agents/skills/leaving-pr-comments/SKILL.md
++++ b/home/.agents/skills/leaving-pr-comments/SKILL.md
+@@ -51,13 +51,9 @@ comment that is not a reply to a bot also needs approval.
+ 
+ ## Format
+ 
+-Start every comment with this callout. Put in the exact name of the model that
+-writes the comment, for example `Claude Opus 5.5` or `GPT-5.6 Sol`:
++Do not add a header or callout naming the model. Start with the content:
+ 
+ ```md
+-> [!NOTE]
+-> 🤖 **<model name> responding on behalf of the user**
+-
+ Fixed in 2c76885. The parser now skips empty rows, and the new test covers it.
+ ```
+ 

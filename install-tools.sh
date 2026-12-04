@@ -19,3 +19,5 @@ bash "$tmp/install-claude.sh" latest
 claude --version
 bash "$SCRIPT_DIR/install-mcp.sh"
 echo "coder-dotfiles: tool setup complete"
+# Needs Claude and Codex in place (the T3 service checks for both). Failures are logged, not fatal.
+bash "$SCRIPT_DIR/install-agent-env.sh" || echo "coder-dotfiles: agent environment setup FAILED"

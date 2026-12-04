@@ -10,9 +10,10 @@ if bwrap --dev-bind / / true 2>/dev/null; then
 fi
 
 export DEBIAN_FRONTEND=noninteractive
-# The image ships empty apt lists. The lock timeout waits out unattended-upgrades.
+. "$(dirname "${BASH_SOURCE[0]}")/apt-wait.sh"
+# The image ships empty apt lists. The lock timeout waits out unattended-upgrades during install.
 APT="sudo -n apt-get -qq -o DPkg::Lock::Timeout=600"
-$APT update || { echo "coder-dotfiles: apt update FAILED (will retry next start)"; exit 0; }
+apt_update || { echo "coder-dotfiles: apt update FAILED (will retry next start)"; exit 0; }
 $APT install -y bubblewrap apparmor-profiles apparmor-utils \
   || { echo "coder-dotfiles: bubblewrap install FAILED (will retry next start)"; exit 0; }
 

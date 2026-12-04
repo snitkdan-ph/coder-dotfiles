@@ -1,0 +1,18 @@
+#!/bin/bash
+# Keeps headless T3 Code (nightly) and the Antigravity `agy` CLI on their latest versions.
+# Run daily by the t3-autoupdate.timer systemd user unit. Logs: journalctl --user -u t3-autoupdate
+set -uo pipefail
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+
+if command -v agy >/dev/null 2>&1; then echo "agy: $(agy update </dev/null 2>&1 | tail -1)"; fi
+
+latest=$(curl -fsSL "https://api.github.com/repos/pingdotgg/t3code/releases?per_page=20" | python3 -I -c '
+import json, sys
+rels = [r for r in json.load(sys.stdin) if "nightly" in r["tag_name"] and not r["draft"]
+        and any(a["name"] == "nightly-linux-arm64.yml" for a in r["assets"])]
+print(rels[0]["tag_name"].lstrip("v") if rels else "")')
+[ -n "$latest" ] || { echo "no nightly release found"; exit 1; }
+installed=$(t3 --version 2>/dev/null | sed -n 's/^t3 v//p')
+if [ "$latest" = "$installed" ]; then echo "T3 up to date ($installed)"; exit 0; fi
+echo "T3 $installed -> $latest (restarts t3code.service)"
+exec t3 update --channel nightly --yes "$latest"

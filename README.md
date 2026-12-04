@@ -16,8 +16,18 @@ Registered once with `hogli devbox:setup --configure-dotfiles`. Borrows the bubb
 - `install-tools.sh` (backgrounded and locked against concurrent runs): installs the latest Node 24 release, the latest Codex release from npm, and the latest native Claude Code release on every workspace start. Existing installations are updated too. Node downloads are checked against the official SHA-256 manifest.
 - `install-mcp.sh` (run by `install-tools.sh` once Claude is on PATH): registers the PostHog (`https://mcp.posthog.com/mcp`) and Grafana MCP servers with Claude Code at user scope, so they show up in every project on the box. Grafana is two servers, `grafana` (prod-us) and `grafana-eu` (prod-eu), both run through `~/.local/bin/mcp-grafana-tailscale` (from `mcp-grafana-tailscale.sh`), which starts `grafana/mcp-grafana` in Docker against `http://grafana-prod-<region>` over Tailscale with `--disable-write`. Don't use `grafana.prod-<region>.posthog.dev`: it's behind Cognito and redirects every service-account request. The `GRAFANA_TOKEN_US`/`GRAFANA_TOKEN_EU` secrets are written to `~/.config/grafana/token-<region>` (mode 600) on every start, so rotating a secret and restarting the box is enough. Without the PostHog key the server is registered for OAuth and needs `claude mcp login posthog` once per box. The Grafana image is pulled up front, and `-t stdio` is passed explicitly: the image defaults to SSE on :8000, and either a cold pull or the wrong transport makes Claude give up after 30s.
 - `install-bubblewrap.sh` (backgrounded, passwordless sudo + apt): installs bubblewrap and activates its AppArmor profile so the Codex CLI sandbox works. Without it Codex warns on every run and falls back to a bundled bubblewrap; Ubuntu 24.04 ships neither the package nor an active profile. Skipped once `bwrap --dev-bind / / true` passes.
+- `install-agent-env.sh` (run by `install-tools.sh` after Claude and Codex): everything T3 and the agents need beyond the CLIs, so a new box comes up like the old hand-built ones:
+  - The [orchestration devbox kit](https://github.com/Silthus/orchestration-devbox-kit), cloned to `~/dev/orchestration-kit` at a pinned commit, plus `agent-env/patches/orchestration-kit.patch` (PR comments start with their content, without a callout naming the model). Its `install.sh` links 31 planning skills into `~/.claude/skills` and `~/.agents/skills` plus the `orchestration.md` rule, and its scripts install Bun, the login-shell session env, and the Tailscale subnet-route guard (cron, every 5 minutes)
+  - Tailscale from its apt repo, with `tailscaled` enabled
+  - T3 Code nightly as the `t3code` user service on `127.0.0.1:3773` with lingering, published at `https://<box>.<tailnet>.ts.net:60001` once Tailscale is logged in (the kit's `t3-headless.sh`, skipped when its `doctor` passes)
+  - `~/dev/design-project` (a `PostHog/billing` clone) registered as the T3 project, with orchestration issues going to `snitkdan-ph/billing-design-issues`
+  - The Antigravity CLI (`agy`) and the `~/.local/share/agy-t3/agy` shim T3 uses for Pay As You Go. On a box where T3 has never run, T3's settings are seeded to use the shim
+  - grill-with-ui at a pinned commit plus `agent-env/patches/grill-with-ui.patch` (thread-reply format, Tailscale sharing, mobile layout), the `grill-with-ui-devbox` skill, `teach` from `snitkdan-ph/learning`, and the three ReviewHog skills billing's AGENTS.md asks for, re-fetched from `PostHog/posthog` master on every start
+  - Claude rules from `agent-env/claude-rules/`, `skipDangerousModePermissionPrompt` merged into `~/.claude/settings.json`, and the daily `t3-autoupdate.timer` (11:00 UTC) that updates T3 nightly and `agy`
+  - Files under `agent-env/` belong to this repo and are rewritten on every start; edit them here, not on a box. Anything else that already exists is kept and noted in the log.
+- `apt-wait.sh`: on a fresh box the template installs the Wiz sensor with apt during startup, and `apt-get update` fails at once on a held lists lock (it ignores `DPkg::Lock::Timeout` there). Both apt users here wait for the locks to be free, then retry.
 
-Logs: `~/.coder-dotfiles-billing.log`, `~/.coder-dotfiles-tools.log`, `~/.coder-dotfiles-bubblewrap.log`. Tool installation runs in the background; on a fresh provision, wait for `tool setup complete` before connecting T3. A failed download is reported in the log and retried on the next start; rerun `bash ~/.config/coderv2/dotfiles/install-tools.sh` to retry immediately.
+Logs: `~/.coder-dotfiles-billing.log`, `~/.coder-dotfiles-tools.log` (includes the agent environment), `~/.coder-dotfiles-bubblewrap.log`. Tool installation runs in the background; on a fresh provision (about 10 minutes), wait for `agent environment ready` before connecting T3. A failed download is reported in the log and retried on the next start; rerun `bash ~/.config/coderv2/dotfiles/install-tools.sh` to retry immediately.
 
 ## Where things live
 
@@ -32,6 +42,10 @@ Logs: `~/.coder-dotfiles-billing.log`, `~/.coder-dotfiles-tools.log`, `~/.coder-
 | `~/.codex/auth.json` | This box's own Codex login, from `codex login --device-auth` |
 | `~/.claude.json` | Claude Code user config, including the MCP servers registered by `install-mcp.sh` (mode 600; holds copies of the MCP credentials) |
 | `~/billing` | Billing checkout and `.venv`; its `.env` is separate |
+| `~/dev/orchestration-kit` | Pinned orchestration kit; its skills and rules are symlinked into `~/.claude` and `~/.agents` |
+| `~/dev/design-project` | Billing clone registered as T3's project |
+| `~/dev/grill-with-ui`, `~/learning` | Sources of the `grill-with-ui` and `teach` skills |
+| `~/.t3`, `~/.config/systemd/user/t3*` | T3 runtime, its user service and the daily updater |
 | `~/posthog` | Template-provided PostHog checkout and Docker stack |
 
 The shared `posthog-linux` template owns the base machine, code-server, AgentAPI, hostname/Git identity setup, and the PostHog Docker startup. Those are not defined here. Billing's PostgreSQL and Redis containers are separate from the PostHog containers; the larger stack is useful for frontend integration work but is not required for Billing backend work.
@@ -127,6 +141,8 @@ Sources: [Codex MCP](https://learn.chatgpt.com/docs/extend/mcp),
 
 ## Other manual setup on a new box
 
+- Tailscale: run `sudo tailscale up --operator=$USER --accept-routes=false` once and open the login link, then restart the box (or rerun `install-tools.sh`) so T3 gets published on :60001. Then pair T3 on the Mac: on the box `t3 pair --tailscale --tailscale-serve-port 60001 --ttl 30m --label Desktop`, and paste the link into T3's Settings → Connections → Add environment
+- Antigravity: run `agy` once and sign in (business account, Pay As You Go, project `posthog`, region `us`)
 - `~/billing/.env` from the 1Password item "Local billing environment vars", then `source .env && ./billy migrate && ./billy start`
 - Codex: run `codex login --device-auth` once per box and approve the code at the URL it prints. Don't copy `auth.json` from the Mac or another box. Codex refresh tokens are single-use, so whichever machine refreshes first logs the others out (a 401 on every request). This is why the old `CODEX_AUTH_JSON` file secret is disabled. Check with a real call (`codex exec --skip-git-repo-check "reply with exactly: ok"`), since `codex login status` only checks that the file exists.
 - MCP servers for Codex and Claude come from the secrets in the section above; a box started before they existed shows Claude's `posthog` as needing auth (`claude mcp login posthog` works meanwhile) and `grafana` failing to start (missing token file). Check with `codex mcp list` and `claude mcp list`.

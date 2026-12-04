@@ -1,0 +1,293 @@
+diff --git a/SKILL.md b/SKILL.md
+index 199e34d..c93d7ef 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -133,7 +133,10 @@ GRILL_PATCH
+    (with `--lan` add `--all` so it prints the LAN URL on the second line).
+ 5. Print ONE line: the URL (both URLs with `--lan`, the LAN one exactly as printed,
+    token included, since the second machine must open that full address), how many questions wait, and the doc path (say the user can change
+-   the path by typing in the terminal). Return to listening.
++   the path by typing in the terminal). On a remote or headless machine whose loopback the
++   user's browser cannot reach, share the page first as
++   [Share over Tailscale](#share-over-tailscale) describes and print that URL instead.
++   Return to listening.
+ 
+ ## Resume (`/grill-with-ui resume`)
+ 
+@@ -179,8 +182,8 @@ described there, then return to listening.
+      means the set equals `rec.options`.
+    - `thread` → append to the question's `thread` the user's message
+      `{who:"user", text, at}` (the send's `at`), then your reply `{who:"agent", text}`.
+-     Answer the question asked, with your reasoning; a thread message never answers the
+-     question itself.
++     Answer the question asked, with your reasoning, in the format under
++     [Thread replies](#thread-replies); a thread message never answers the question itself.
+    - `defer` → `status: "deferred"`. `reopen` → `status: "reopened"`, `answer: null`.
+    - `explore` → set the question's `explore`: `{ rows: [{ option, pros: [...], cons: [...] }] }`,
+      one row per option in order, two to four pros and two to four cons each, specific to this
+@@ -238,7 +241,8 @@ decisions in order:
+   (two to four), and `rec` with the recommended option and a one-paragraph `why` that names
+   the trade-off. A question with no sensible options has `options: []` and `rec.text`.
+ - The page renders inline markdown only: bold, italics, `code`, and http(s) links. Block
+-  markdown (lists, tables, headings, code blocks) shows as raw text, so write prose.
++  markdown (lists, tables, headings, code blocks) shows as raw text. Line breaks are kept,
++  so numbered lines work; a bullet or a table does not.
+ - Every question has a `level`, how much of the user's attention it deserves, from
+   **stakes** (how costly a wrong pick is: hard to reverse, far-reaching) and **closeness**
+   (how near the call is between the options), plus a `levelReason` saying which drove it:
+@@ -280,6 +284,24 @@ decisions in order:
+   `durable` shapes only the doc (see Finish); the page shows the level, never `durable`.
+ - Stop asking when the tree is walked. Say so with `note`; do not pad with filler questions.
+ 
++## Thread replies
++
++Every agent reply in a question's thread or in `visual.thread` uses one format:
++
++1. At most five numbered steps, one line each, on separate lines.
++2. No sub-clauses and no inline citations in the steps.
++3. Then one `Code:` line with the two or three key links, pinned to a commit SHA.
++4. An example is a concrete trace with realistic values (invoice `in_123`, customer 42,
++   12:00:06), in the same format. When the user asks for an example of each option, send
++   one message per option, each its own trace over the same scenario, so the traces line up.
++5. A one-line answer stays one line, with no `Code:` line if nothing needs citing.
++
++```json
++{ "who": "agent", "text": "Option A on customer 42's stream:\n1. 09:00 the March close folds Scale through a cursor at 09:00.\n2. 10:00 support records a removal effective Feb 20.\n3. The removal sorts behind the cursor, so no fold reads it.\n4. The close stays at 750.00 and nothing raises.\nCode: [event_log.py:225](https://github.com/PostHog/billing/blob/<sha>/billing/services/event_log.py#L225), [activities.py:72](https://github.com/PostHog/billing/blob/<sha>/billing/temporal/event_spine/activities.py#L72)" }
++```
++
++Question bodies and `rec.why` stay prose; this format is for thread replies only.
++
+ ## Visualize
+ 
+ The header's **Visualize** button asks for one artifact for the whole grill, the **visual**:
+@@ -436,9 +458,48 @@ On a `finish` action, or when the user says finish in the terminal:
+    is in flight and inline drawing is selected, draw before step 2 and export it in the same patch. An in-flight
+    draw must land first; queue any further reconciliation under those same rules.
+ 4. Once there is no draw in flight and the exports are complete, stop the persistent
+-   Monitor with TaskStop, or stop the server as described in Wait mode.
++   Monitor with TaskStop, or stop the server as described in Wait mode. If the page was
++   shared over Tailscale, remove that share as its section describes.
+ 5. Print one line with the doc path (and the visual's). End.
+ 
++## Share over Tailscale
++
++Use this when the page cannot be opened from the user's browser: the agent runs on a remote
++devbox or headless host, `--open` found no opener, and the harness's own preview fails. It
++needs `tailscale` on the host with an HTTPS `serve` listener (often port 60001) and sudo for
++`tailscale serve`. Prefer it over `--lan` on such hosts: the tailnet usually allows only that
++HTTPS port, and the share stays HTTPS and tailnet-only.
++
++The page cannot be put behind `tailscale serve` directly. The server answers only requests
++whose Host is its own loopback name, rejects POSTs whose Origin differs, and the page calls
++absolute paths (`/state`, `/send`) that would miss a path prefix. `$SKILL/tailnet-proxy.mjs`
++sits between them: it rewrites Host and Origin to the server's loopback address and prefixes
++the page's API paths.
++
++1. Run `tailscale serve status`. Pick the existing HTTPS port and an unused path: `/grill`,
++   or `/grill-<session id>` when `/grill` is taken by another grill. Never change or remove
++   the other routes, including the one at `/`.
++2. Take the server's port from `url` (Start step 4) and pick a free loopback port for the
++   proxy (`ss -ltn` shows the ones in use). Start the proxy so it survives a disconnected
++   session:
++   `systemd-run --user --unit=preview-grill-<session id> "$(command -v node)" $SKILL/tailnet-proxy.mjs <server port> <proxy port> <path>`.
++3. Publish it: `sudo tailscale serve --bg --https=<https port> --set-path=<path> http://127.0.0.1:<proxy port>`.
++4. Verify through the tailnet address (the host name is in `tailscale serve status`) before
++   giving it out. `curl <base><path>/` returns 200 and the body contains `"<path>/state"`.
++   `<base><path>/state` returns 200. A POST to `<base><path>/theme` with body `{}` and header
++   `Origin: <base>` returns 400 (bad theme), not 403 (origin rejected). The route at `/`
++   still answers.
++5. Give the user `<base><path>/`, with the trailing slash.
++
++`serve` retries its last port on Resume, so the proxy keeps working. If the port changes,
++restart the unit with the new one (`systemctl --user stop preview-grill-<session id>`, then
++step 2 again). The page works through the share only while `serve` runs; re-arm an expired
++Monitor as usual.
++
++To remove the share, remove only its route, then stop its unit:
++`sudo tailscale serve --https=<https port> --set-path=<path> off` and
++`systemctl --user stop preview-grill-<session id>`.
++
+ ## Wait mode (agents without a Monitor tool)
+ 
+ Start the server with `node $SKILL/server.mjs serve --session <session> --detach --open`
+diff --git a/page.html b/page.html
+index 0e9f22c..7262572 100644
+--- a/page.html
++++ b/page.html
+@@ -219,35 +219,107 @@
+      switch the browser into desktop mode. Tablets (768px) keep the three columns:
+      that width already fits. */
+   @media (max-width: 760px) {
+-    body { grid-template-columns: 1fr; grid-template-rows: none; height: auto; min-height: 100vh; }
+-    #banner, header, nav, main, #visual, aside, footer { grid-column: 1 / -1; grid-row: auto; }
++    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
++    /* minmax(0, 1fr), not 1fr: a bare 1fr track never shrinks below its widest item's
++       min-content, and the one-line #intent (nowrap) stretched it to ~1400px, which made
++       phones zoom the whole page out. */
++    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; height: auto; min-height: 100vh; min-height: 100dvh; }
++    #banner, header, nav, main, #visual, aside, footer { grid-column: 1 / -1; grid-row: auto; min-width: 0; }
++    #banner { padding: 9px 16px; }
++    /* long identifiers and URLs in agent text wrap instead of widening the page */
++    header h1, header .path, .card h2, .card .body, .opt, .why, .msg .text, .term, .procon td, footer .staged-list, footer .warn { overflow-wrap: anywhere; }
+ 
+     /* buttons carry white-space:nowrap; without wrapping they shove the
+        status text past the right edge */
+-    header { flex-wrap: wrap; gap: 8px 12px; padding: 10px 16px; }
+-    header h1 { font-size: 17px; flex-basis: 100%; }
+-    header .status { margin-left: 0; }
++    header { flex-wrap: wrap; gap: 8px 10px; padding: 10px 16px; }
++    header h1 { font-size: 18px; line-height: 1.25; flex-basis: 100%; }
++    header .path { flex-basis: 100%; }
++    header .status { margin-left: 0; flex-basis: 100%; order: 11; }
++    #intent { font-size: 15px; }
++    #intent.show.clamped { min-height: 24px; }
++    /* tap targets: 44px tall, 16px text */
++    #levels-toggle, #terms-toggle, #visualize { font-size: 14px; min-height: 44px; padding: 0 14px; }
++    #theme-toggle { min-width: 44px; min-height: 44px; justify-content: center; }
++    #theme-toggle svg { width: 18px; height: 18px; }
++    #subagent-opt { font-size: 14px; min-height: 44px; }
++    #subagent-opt label { display: inline-flex; align-items: center; min-height: 44px; padding-right: 4px; }
++    #subagent-opt input { width: 20px; height: 20px; }
++    /* The "i" becomes a 36x44 tap target with its 18px ring drawn as a background. The
++       tooltip anchors to the whole Use subagent row (left edge, below it) so it stays on
++       screen; anchored to the "i" it ran off the left edge. */
++    #subagent-opt { position: relative; }
++    .info { position: static; width: 36px; height: 44px; border: 0; border-radius: 0; font-size: 12px;
++      background: radial-gradient(circle, transparent 8.5px, currentColor 8.5px, currentColor 9.5px, transparent 10px); }
++    .info::after { top: 100%; left: 0; right: auto; width: min(320px, calc(100vw - 32px)); }
++
++    /* the fixed 420px width overflows a 390px screen */
++    #terms, #levels { left: 16px; right: 16px; width: auto; max-height: 60vh; overflow-y: auto; }
++    .lv-row { grid-template-columns: 18px minmax(0, 1fr); gap: 2px 8px; }
++    .lv-row .d { grid-column: 2; }
+ 
+     /* the question list stays within reach without eating the screen */
+-    nav { max-height: 24vh; border-right: 0; border-bottom: 1px solid var(--rule); }
++    nav { max-height: 32vh; border-right: 0; border-bottom: 1px solid var(--rule); }
++    nav .note { margin: 6px 16px 4px; }
++    nav .round { padding: 14px 16px 6px; }
++    .item { grid-template-columns: 30px minmax(0, 1fr) auto; padding: 11px 16px; min-height: 44px; }
++    .item .t { font-size: 15px; }
+ 
+     /* panes join the page scroll instead of each scrolling on its own */
+     main { overflow-y: visible; padding: 20px 16px 28px; }
+-    .card h2 { font-size: 22px; }
++    .crumb { font-size: 13px; }
++    .crumb a { display: inline-flex; align-items: center; min-height: 44px; min-width: 32px; margin: -12px 0; }
++    .imp { flex-wrap: wrap; row-gap: 2px; border-radius: 14px; }
++    .title-row { flex-wrap: wrap; align-items: flex-start; gap: 10px; }
++    .card h2 { font-size: 24px; flex: 1 1 100%; }
++    #explore { font-size: 14px; min-height: 44px; padding: 0 16px; }
+     .opts { margin-top: 16px; }
+-    .opt { padding: 12px; gap: 10px; }
++    .opt { grid-template-columns: 20px minmax(0, 1fr) auto; padding: 14px 12px; gap: 10px; min-height: 48px; }
++    .chip { font-size: 12px; padding: 5px 9px; }
++    /* stack the free-text box over its button */
++    .answer-row { flex-direction: column; align-items: stretch; }
++    .answer-row button { align-self: flex-end; }
++    .links { flex-wrap: wrap; gap: 0 20px; margin-top: 4px; font-size: 14px; }
++    .links a { display: inline-flex; align-items: center; min-height: 44px; }
++    .staged-line a { display: inline-block; padding: 12px 8px; margin-left: 0; font-size: 13px; }
++    /* 16px stops iOS Safari from zooming in when a box takes focus */
++    textarea, input, select { font-size: 16px; }
++    button { min-height: 44px; }
+ 
+     aside { border-left: 0; border-top: 1px solid var(--rule); grid-template-rows: auto auto auto; }
+-    aside .msgs { overflow-y: visible; }
++    aside .head { padding: 18px 16px 10px; }
++    aside .msgs { overflow-y: visible; padding: 0 16px 12px; }
++    aside .compose { padding: 12px 16px 16px; }
++    .msg.staged { padding-right: 44px; }
++    .msg .rm { top: 0; right: 0; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; font-size: 18px; }
++    /* Pros and cons: three columns do not fit beside each other at 390px, so each option
++       becomes a block with labelled Pros and Cons lists. overflow-x is a fallback for a row
++       that still cannot wrap. */
++    .procon { display: block; overflow-x: auto; }
++    .procon thead { display: none; }
++    .procon tbody, .procon tr, .procon td { display: block; }
++    .procon tr { padding: 8px 0; border-bottom: 1px solid var(--rule); }
++    .procon td { padding: 2px 0; border-bottom: 0; }
++    .procon td.k { width: auto; font-size: 17px; }
++    .procon td.pro::before, .procon td.con::before { display: block; margin: 4px 0 2px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
++    .procon td.pro::before { content: "Pros"; } .procon td.con::before { content: "Cons"; }
++    .procon ul { padding-left: 18px; }
+ 
+-    /* "Send to Agent" must always be reachable */
+-    footer { position: sticky; bottom: 0; z-index: 4; flex-wrap: wrap; gap: 8px 12px; padding: 10px 16px; }
+-
+-    /* the fixed 420px width overflows a 390px screen */
+-    #terms, #levels { left: 12px; right: 12px; width: auto; max-height: 50vh; }
++    /* "Send to Agent" must always be reachable: the bar sticks to the bottom, the staged
++       summary takes its own line, and Send fills the row beside Finish. */
++    footer { position: sticky; bottom: 0; z-index: 4; flex-wrap: wrap; gap: 6px 10px; padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -4px 12px rgba(0,0,0,.06); }
++    footer .staged-list { flex: 1 1 100%; max-height: 4.5em; overflow-y: auto; }
++    footer .warn { flex: 1 1 100%; }
++    footer .hint { display: none; } /* no ⌘ key on a phone */
++    #finish-area { display: contents; }
++    footer .confirm { flex: 1 1 100%; flex-wrap: wrap; }
++    footer .confirm button { flex: 1 1 auto; }
++    #send { flex: 1 1 auto; }
+ 
+     /* #visual-frame is height:100%, so the pane needs a resolved height */
+-    #visual { height: 78vh; }
++    #visual { height: 72vh; height: 72svh; min-height: 360px; }
++    #visual-strip { flex-wrap: wrap; gap: 4px 12px; padding: 8px 16px; }
++    #visual-strip .right { margin-left: auto; }
++    #visual-strip a { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; }
+   }
+ 
+   /* Five looping animations had no escape hatch. The blanket reset below stops
+diff --git a/tailnet-proxy.mjs b/tailnet-proxy.mjs
+new file mode 100644
+index 0000000..dcc1e35
+--- /dev/null
++++ b/tailnet-proxy.mjs
+@@ -0,0 +1,48 @@
++// Loopback proxy that lets the grill page work behind `tailscale serve --set-path=<prefix>`.
++// The grill server answers only requests addressed to its own loopback name (its DNS-rebinding
++// guard) and the page calls absolute paths such as /state. This proxy rewrites Host and Origin
++// to the upstream's loopback name and prefixes the page's API paths with <prefix>.
++// Usage: node tailnet-proxy.mjs <grill port> <listen port> [prefix=/grill]
++import http from "node:http";
++
++const [, , upstreamPort, listenPort, prefix = "/grill"] = process.argv;
++if (!upstreamPort || !listenPort) {
++  process.stderr.write("usage: node tailnet-proxy.mjs <grill port> <listen port> [prefix]\n");
++  process.exit(2);
++}
++const upstream = `127.0.0.1:${upstreamPort}`;
++const routes = ["/state", "/listener", "/send", "/theme"];
++
++const rewritePage = (body) => {
++  for (const route of routes) body = body.split(`"${route}"`).join(`"${prefix}${route}"`);
++  return body.split("`/visual?").join("`" + prefix + "/visual?");
++};
++
++http.createServer((req, res) => {
++  // tailscale serve strips the mount path; accept the prefixed form too.
++  const path = req.url.startsWith(prefix) ? req.url.slice(prefix.length) || "/" : req.url;
++  const headers = { ...req.headers, host: upstream };
++  if (headers.origin) headers.origin = `http://${upstream}`;
++  delete headers["accept-encoding"];
++  const out = http.request({ host: "127.0.0.1", port: upstreamPort, method: req.method, path, headers }, (r) => {
++    const isPage = path.split("?")[0] === "/" && (r.headers["content-type"] || "").includes("text/html");
++    if (!isPage) {
++      res.writeHead(r.statusCode, r.headers);
++      r.pipe(res);
++      return;
++    }
++    const chunks = [];
++    r.on("data", (c) => chunks.push(c));
++    r.on("end", () => {
++      const h = { ...r.headers };
++      delete h["content-length"];
++      res.writeHead(r.statusCode, h);
++      res.end(rewritePage(Buffer.concat(chunks).toString("utf8")));
++    });
++  });
++  out.on("error", () => {
++    res.writeHead(502, { "content-type": "text/plain" });
++    res.end("grill server is not running on port " + upstreamPort + "\n");
++  });
++  req.pipe(out);
++}).listen(Number(listenPort), "127.0.0.1");

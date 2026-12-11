@@ -1,0 +1,36 @@
+# Drafts in the user's name
+
+## Draft, show, then post
+
+- Anything a person reads goes out as a draft first. In Slack, use `slack_send_message_draft`. On GitHub, show the text and its target (URL and thread). Post only after the user says "send" or "post", unchanged or with their edits. Scheduled briefing routines are the exception: they have their own delivery. Approving one draft doesn't cover the next.
+- Show each draft as plain text in the reply, one at a time when there are several. Don't put it in a code block or behind the structured question tool, which hides the text in PostHog Desktop.
+- A subagent or loop never posts what a person reads. It returns each draft with its target, and the main agent asks.
+- Replies to review bots are the one exception, covered in [github.md](github.md).
+
+## Voice
+
+These are taken from drafts the user rewrote.
+
+- First person singular: "I", not "we" or "Billing".
+- Take a position first, then give the mechanism in two or three plain sentences, then a separate "e.g." line with any jargon glossed in parentheses. Example: "It wouldn't be atomic across streams, but I don't think it needs to be."
+- Name the trade-off plainly ("One con with a single stream is throughput..."), credit a colleague's work by name, and compare with honest hedges ("I think", "seems slightly simpler").
+- For a longer post to teammates, open with a short first-person framing that tags them and sets expectations ("here are my thoughts on X, putting them here since they're rough").
+- Terse notation is fine for structured facts (`Org → account: 1 at a time`).
+- Be candid about your own team's gaps to outsiders ("Some of the gaps are..., but we're actively exploring improvements here").
+- Keep asks open. State the user's real problem, including what they don't know. Don't put the agent's thesis or a proposed engagement in their mouth. Outreach reads like asking for advice ("I want to pick your brain"), not a pitch.
+- No commitments, timelines, promises, decisions or offers the user didn't make ("I'll...", "happy to write it with you", "it's on our list", credit promises). Ask instead.
+- No filler openers or closers ("Thanks! On your three:", "WDYT?", "Up to you", "Does that match how you see it?", "Let me know"), no "Thanks" sign-off in Slack, and no apologies. Hedges that weaken the ask go. Honest uncertainty stays.
+- Before drafting in a thread, read how the user already wrote there and match it. When the user rewrites a draft, their version is the template for the rest of the thread.
+
+## Slack
+
+- One to three sentences: one compact paragraph, or a short lead-in plus a few plain bullets. No headings or section labels in a short post.
+- Tag exactly the people the user names, with real `<@U...>` mentions, and mention no one else. Find ids with `slack_search_users`. Full-name and email searches often come back empty, so try the first name.
+- In team posts, link sparingly, on the key name, and link only the top of a PR stack.
+- No AI note, disclaimer or "drafted by an agent" line anywhere, including bot and workflow templates. `slack_send_message` appends a "Sent using Claude" footer, so say so when asked to send directly.
+- `slack_send_message_draft` fails with `not_in_channel` if the user hasn't joined the channel.
+
+## Email and other companies
+
+- Fewer asks: fold related questions into one. Leave out internal decision lines.
+- Sign off "Cheers,". When matching the user's past emails, match the tone, not their sign-off.

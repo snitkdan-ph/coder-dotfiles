@@ -151,6 +151,23 @@ for rule in "$ENV_DIR"/claude-rules/*.md; do
   install -D -m 644 "$rule" "$HOME/.claude/rules/$(basename "$rule")"
 done
 
+# --- One writing skill: ours (agent-env/skills/writing) replaces the kit's writing skills ---
+for s in writing-voice unslop leaving-pr-comments writing-for-agents; do
+  for d in "$HOME/.claude/skills" "$HOME/.agents/skills"; do
+    case "$(readlink "$d/$s" 2>/dev/null)" in "$KIT"/*) rm "$d/$s" ;; esac
+  done
+done
+# Codex and Antigravity both read user-global skills from ~/.agents/skills.
+link "$HOME/.claude/skills/writing" "$HOME/.agents/skills/writing"
+link "$HOME/.claude/rules/writing.md" "$HOME/.codex/AGENTS.md"
+# Antigravity's global rules file. Leave agy's own rules alone if someone added them.
+G="$HOME/.gemini"
+if [ -L "$G/GEMINI.md" ] || ! [ -e "$G/GEMINI.md" ] && ! [ -e "$G/AGENTS.md" ] && ! [ -e "$G/config/GEMINI.md" ] && ! [ -e "$G/config/AGENTS.md" ]; then
+  link "$HOME/.claude/rules/writing.md" "$G/GEMINI.md"
+else
+  say "kept Antigravity's own global rules; the writing rule isn't linked for agy"
+fi
+
 # --- teach skill from the learning repo ---
 [ -e "$HOME/learning" ] || { gh repo clone snitkdan-ph/learning "$HOME/learning" -- -q || say "learning clone FAILED"; }
 [ -d "$HOME/learning/skills/teach" ] && link "$HOME/learning/skills/teach" "$HOME/.claude/skills/teach"

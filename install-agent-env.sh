@@ -151,6 +151,14 @@ for rule in "$ENV_DIR"/claude-rules/*.md; do
   install -D -m 644 "$rule" "$HOME/.claude/rules/$(basename "$rule")"
 done
 
+# Codex uses the upstream files from the pinned commit, without Claude's working tree edits.
+CODEX_GWU="$HOME/.local/share/codex-grill-with-ui"
+if mkdir -p "$CODEX_GWU" && git -C "$GWU" archive "$GWU_REV" | tar -x -C "$CODEX_GWU"; then
+  link "$ENV_DIR/codex-skills/grill-with-ui" "$HOME/.codex/skills/grill-with-ui"
+else
+  say "could not install grill-with-ui for Codex at $GWU_REV"
+fi
+
 # --- One writing skill: ours (agent-env/skills/writing) replaces the kit's writing skills ---
 for s in writing-voice unslop leaving-pr-comments writing-for-agents; do
   for d in "$HOME/.claude/skills" "$HOME/.agents/skills"; do

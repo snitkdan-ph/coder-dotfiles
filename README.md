@@ -91,9 +91,14 @@ block to `~/.codex/config.toml`, preserves other settings, and keeps an initial
 backup at `~/.codex/config.toml.before-coder-mcps`. Existing definitions with the
 same names outside the managed block cause an error instead of being overwritten.
 
+GitHub is not in this list. T3's service doesn't inherit the `GH_TOKEN` Coder secret, so a
+Codex `github` entry failed to start in every T3 thread. Instead, each box's T3 has an
+environment-level `github` server (Settings, Tools) with an `Authorization: Bearer <token>`
+header marked Secret, which T3 passes to every agent. T3 shows that server as "needs sign-in"
+because it holds no OAuth token of its own; the header still works.
+
 | MCP | Authentication on each box |
 | --- | --- |
-| GitHub | Existing `GH_TOKEN` Coder secret |
 | PostHog | `POSTHOG_API_KEY` Coder secret, using a personal key with the needed project access |
 | Slack | `SLACK_MCP_TOKEN` Coder secret from an approved Slack app with MCP access and the required user scopes |
 | Grafana | `GRAFANA_TOKEN_US` and `GRAFANA_TOKEN_EU` Coder secrets (token files; the server is enabled once one exists) |

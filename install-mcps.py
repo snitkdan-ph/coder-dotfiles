@@ -17,7 +17,6 @@ def configuration() -> str:
     entries: list[str] = []
     for name, url, token in (
         ("posthog", "https://mcp.posthog.com/mcp", "POSTHOG_API_KEY"),
-        ("github", "https://api.githubcopilot.com/mcp/", "GH_TOKEN"),
         ("slack", "https://mcp.slack.com/mcp", "SLACK_MCP_TOKEN"),
         ("granola", "https://mcp.granola.ai/mcp", None),
         ("stripe", "https://mcp.stripe.com", None),

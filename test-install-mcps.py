@@ -27,17 +27,18 @@ class InstallerTest(unittest.TestCase):
             parsed = tomllib.loads(first)
             self.assertEqual(parsed["model"], "example")
             self.assertIn("custom", parsed["mcp_servers"])
-            self.assertFalse(parsed["mcp_servers"]["github"]["enabled"])
+            self.assertFalse(parsed["mcp_servers"]["posthog"]["enabled"])
+            self.assertNotIn("github", parsed["mcp_servers"])
             self.assertEqual(path.with_name("config.toml.before-coder-mcps").read_text(), original)
-            with patch.dict(os.environ, {"GH_TOKEN": "test-secret-never-serialize"}):
+            with patch.dict(os.environ, {"POSTHOG_API_KEY": "test-secret-never-serialize"}):
                 installer.install(path)
-            self.assertTrue(tomllib.loads(path.read_text())["mcp_servers"]["github"]["enabled"])
+            self.assertTrue(tomllib.loads(path.read_text())["mcp_servers"]["posthog"]["enabled"])
             self.assertNotIn("test-secret-never-serialize", path.read_text())
 
     def test_rejects_conflict_without_changes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.toml"
-            original = '[mcp_servers.github]\nurl = "https://example.com/mcp"\n'
+            original = '[mcp_servers.posthog]\nurl = "https://example.com/mcp"\n'
             path.write_text(original)
             with self.assertRaises(ValueError):
                 installer.install(path)

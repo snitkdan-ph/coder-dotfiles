@@ -99,7 +99,7 @@ because it holds no OAuth token of its own; the header still works.
 
 | MCP | Authentication on each box |
 | --- | --- |
-| PostHog | `POSTHOG_API_KEY` Coder secret, using a personal key with the needed project access |
+| PostHog | T3 sign-in on each box, or `POSTHOG_API_KEY` for standalone Codex |
 | Slack | `SLACK_MCP_TOKEN` Coder secret from an approved Slack app with MCP access and the required user scopes |
 | Grafana | `GRAFANA_TOKEN_US` and `GRAFANA_TOKEN_EU` Coder secrets (token files; the server is enabled once one exists) |
 | Granola | Browser OAuth through `codex mcp login granola` on each box |
@@ -125,8 +125,9 @@ python3 ~/.config/coderv2/dotfiles/install-mcps.py
 codex mcp list
 ```
 
-Token-based servers stay disabled until their environment variables are present
-when the installer runs. Token values are never written into the generated
+Without `POSTHOG_API_KEY`, the installer omits PostHog because a disabled entry
+would hide T3’s signed-in server from Codex. Slack stays disabled without
+`SLACK_MCP_TOKEN`. Token values are never written into the generated
 config. The Codex host process must also inherit those variables at runtime.
 Granola and Stripe are registered for OAuth; registration alone does not authenticate them.
 Do not distribute a shared copy of rotating OAuth refresh credentials to boxes.

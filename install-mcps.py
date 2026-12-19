@@ -22,6 +22,9 @@ def configuration() -> str:
         ("stripe", "https://mcp.stripe.com", None),
     ):
         enabled = token is None or bool(os.environ.get(token))
+        # A disabled entry also disables the signed-in PostHog server T3 supplies to Codex.
+        if name == "posthog" and not enabled:
+            continue
         lines = [f"[mcp_servers.{name}]", f"url = {json.dumps(url)}",
                  f"enabled = {str(enabled).lower()}"]
         if token:

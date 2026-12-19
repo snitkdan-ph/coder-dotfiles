@@ -98,6 +98,7 @@ same names outside the managed block cause an error instead of being overwritten
 | Slack | `SLACK_MCP_TOKEN` Coder secret from an approved Slack app with MCP access and the required user scopes |
 | Grafana | `GRAFANA_TOKEN_US` and `GRAFANA_TOKEN_EU` Coder secrets (token files; the server is enabled once one exists) |
 | Granola | Browser OAuth through `codex mcp login granola` on each box |
+| Stripe | Browser OAuth through `codex mcp login stripe` on each box (hosted server at `https://mcp.stripe.com`) |
 
 From the Mac's authenticated PostHog checkout, set missing secrets with the
 hidden interactive prompts:
@@ -122,7 +123,7 @@ codex mcp list
 Token-based servers stay disabled until their environment variables are present
 when the installer runs. Token values are never written into the generated
 config. The Codex host process must also inherit those variables at runtime.
-Granola is registered for OAuth; registration alone does not authenticate it.
+Granola and Stripe are registered for OAuth; registration alone does not authenticate them.
 Do not distribute a shared copy of rotating OAuth refresh credentials to boxes.
 
 Grafana runs the official `grafana/mcp-grafana:latest` Docker image with

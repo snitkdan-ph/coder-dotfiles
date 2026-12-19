@@ -20,6 +20,7 @@ def configuration() -> str:
         ("github", "https://api.githubcopilot.com/mcp/", "GH_TOKEN"),
         ("slack", "https://mcp.slack.com/mcp", "SLACK_MCP_TOKEN"),
         ("granola", "https://mcp.granola.ai/mcp", None),
+        ("stripe", "https://mcp.stripe.com", None),
     ):
         enabled = token is None or bool(os.environ.get(token))
         lines = [f"[mcp_servers.{name}]", f"url = {json.dumps(url)}",
@@ -78,7 +79,7 @@ def install(destination: Path) -> None:
                 temporary.unlink(missing_ok=True)
         for name, settings in managed.items():
             print(f"{name}: {'configured' if settings['enabled'] else 'disabled (missing credentials)'}")
-        print("Granola needs OAuth on each box: codex mcp login granola")
+        print("Granola and Stripe need OAuth on each box: codex mcp login granola; codex mcp login stripe")
 
 
 if __name__ == "__main__":

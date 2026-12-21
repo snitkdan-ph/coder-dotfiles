@@ -187,6 +187,7 @@ From a local checkout, `bash install-pr-skills.sh` works offline. Claude, Codex 
 In T3, select a skill alongside your request.
 
 - [`$ask-3`](skills/ask-3/SKILL.md) checks the facts, asks three questions with recommendations in one round, then uses your answers to continue the task.
+- [`$pulse`](skills/pulse/SKILL.md) checks T3 across linked boxes on demand. It repeats open decisions, blockers and active work, and shows completions once per conversation. The first check covers the last 24 hours of completions.
 - [`$babysit-pr`](skills/babysit-pr/SKILL.md) follows CI and review feedback on the current PR or one you link. Add "watch only" for updates without changes. Marking ready and merging each need an explicit request.
 - [`$review-replies`](skills/review-replies/SKILL.md) drafts one reply at a time. Edit, skip or approve the current draft with "post".
 - [`$triage-pings`](skills/triage-pings/SKILL.md) checks Slack, GitHub and T3 on demand for new requests and ones the last Chief of Staff briefing missed. It returns links to one Astra High thread per ask in the Triage group. Use it where the agent can read the briefing history.

@@ -15,7 +15,7 @@ set -eu
 name=$(basename "$(dirname "$2")")
 [[ $2 == "https://raw.githubusercontent.com/snitkdan-ph/coder-dotfiles/main/skills/$name/SKILL.md" ]]
 [[ $3 == -o ]]
-if [[ $name == review-council && -f fail-download ]]; then exit 22; fi
+if [[ $name == pulse && -f fail-download ]]; then exit 22; fi
 cp "$repo/skills/$name/SKILL.md" "$4"
 SH
 chmod +x curl
@@ -23,7 +23,7 @@ export PATH="$tmp:$PATH"
 
 check_install() {
   local name
-  for name in babysit-pr review-replies ask-3 triage-pings review-council; do
+  for name in babysit-pr review-replies ask-3 triage-pings review-council pulse; do
     cmp "$repo/skills/$name/SKILL.md" "$HOME/.claude/skills/$name/SKILL.md"
     [[ "$HOME/.claude/skills/$name/SKILL.md" -ef "$HOME/.agents/skills/$name/SKILL.md" ]]
     [[ "$HOME/.claude/skills/$name/SKILL.md" -ef "$HOME/.gemini/config/skills/$name/SKILL.md" ]]
@@ -43,13 +43,15 @@ cmp "$repo/skills/review-replies/SKILL.md" "$HOME/.agents/skills/review-replies/
 cmp "$repo/skills/ask-3/SKILL.md" "$HOME/.agents/skills/ask-3/SKILL.md"
 cmp "$repo/skills/triage-pings/SKILL.md" "$HOME/.agents/skills/triage-pings/SKILL.md"
 cmp "$repo/skills/review-council/SKILL.md" "$HOME/.agents/skills/review-council/SKILL.md"
+cmp "$repo/skills/pulse/SKILL.md" "$HOME/.agents/skills/pulse/SKILL.md"
 
 # Upgrade the original three skills offline, including on repeated starts.
 for dir in .claude/skills .agents/skills .gemini/config/skills; do
   unlink "$HOME/$dir/triage-pings"
   unlink "$HOME/$dir/review-council"
+  unlink "$HOME/$dir/pulse"
 done
-rm "$HOME/.local/share/coder-dotfiles/skills/"{triage-pings,review-council}/SKILL.md
+rm "$HOME/.local/share/coder-dotfiles/skills/"{triage-pings,review-council,pulse}/SKILL.md
 unlink "$HOME/.gemini/config/skills/babysit-pr"
 unlink "$HOME/.gemini/config/skills/review-replies"
 bash "$repo/install-pr-skills.sh"
@@ -58,7 +60,7 @@ bash "$repo/install-pr-skills.sh"
 check_install
 
 # A conflict in any harness must leave the other harnesses untouched.
-for name in ask-3 triage-pings review-council; do
+for name in ask-3 triage-pings review-council pulse; do
   for dir in .agents/skills .claude/skills .gemini/config/skills .gemini/antigravity-cli/skills .codex/skills; do
     HOME=$(mktemp -d "$tmp/conflict.XXXXXX")
     mkdir -p "$HOME/$dir"

@@ -138,24 +138,6 @@ details[open] > summary .chev {
 .more {
   padding: 0 20px 12px 52px;
 }
-a {
-  color: var(--foreground);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-color: var(--border);
-}
-a:hover {
-  text-decoration-color: currentColor;
-}
-.more a {
-  display: block;
-  margin-top: 5px;
-  width: fit-content;
-}
-.more a:after {
-  content: " ↗";
-  color: var(--soft);
-}
 .urgent {
   background: color-mix(in srgb, var(--warning) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--warning) 36%, var(--border));
@@ -290,16 +272,12 @@ nav {
 .time svg {
   flex: none;
 }
-.done a {
-  display: block;
-}
 .line {
   flex-wrap: wrap;
   row-gap: 2px;
 }
 button:focus-visible,
-summary:focus-visible,
-a:focus-visible {
+summary:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
@@ -363,22 +341,23 @@ function escape(value) {
     .replaceAll('"', "&quot;")
 }
 
-function links(items) {
-  assert(Array.isArray(items) && items.length, "Missing T3 links")
-  return items
-    .map((link) => {
-      const match = /^\[(.+)\]\((t3-thread:\/\/[^\s<>"()]+)\)$/u.exec(link)
-      assert(match, "Expected a T3 Markdown thread link")
-      const title = match[1].replace(/\\([_*\[\]\\])/g, "$1")
-      return `<a href="${escape(match[2])}">${escape(title)}</a>`
-    })
-    .join("")
-}
+// T3 handles thread links in chat Markdown. HTML frames only route web links.
+function report({ when, boxes, open, finished, first = false }) {
+  const owners = new Map()
+  function ownerNumber(threads) {
+    assert(Array.isArray(threads) && threads.length, "Missing T3 owner link")
+    const [link] = threads
+    const match = /^\[.+\]\((t3-thread:\/\/[^\s<>"()]+)\)$/u.exec(link)
+    assert(match, "Expected a T3 Markdown thread link")
+    const url = match[1]
+    if (!owners.has(url)) owners.set(url, { number: owners.size + 1, link })
+    return owners.get(url).number
+  }
 
-function row({ title, status, icon, action, time, context, threads }) {
-  assert(Object.hasOwn(statuses, status), "Unknown pulse status")
-  const [label, tone] = statuses[status]
-  return `<details class="${status === "urgent" ? "urgent" : "row"}">
+  function row({ title, status, icon, action, time, context, threads }) {
+    assert(Object.hasOwn(statuses, status), "Unknown pulse status")
+    const [label, tone] = statuses[status]
+    return `<details class="${status === "urgent" ? "urgent" : "row"}">
     <summary>
       ${art(icon)}
       <span class="copy">
@@ -391,14 +370,16 @@ function row({ title, status, icon, action, time, context, threads }) {
       </span>
       ${chevron}
     </summary>
-    <div class="more">${context ? escape(context) : ""}${links(threads)}</div>
+    <div class="more">${context ? escape(context) + " " : ""}Continue in thread ${ownerNumber(threads)} below.</div>
   </details>`
-}
+  }
 
-function render({ when, boxes, open, finished, first = false }) {
   const urgent = open.filter((item) => item.status === "urgent")
   const work = open.filter((item) => item.status !== "urgent")
-  const completed = finished.map((item) => `<li>${escape(item.result)} ${links(item.threads)}</li>`)
+  const rows = urgent.map(row).join("") + (work.length ? "<h3>Workstreams</h3>" : "") + work.map(row).join("")
+  const completed = finished.map(
+    (item) => `<li>${escape(item.result)} · Thread ${ownerNumber(item.threads)}</li>`,
+  )
   const toggle = `<nav aria-label="Icon style">
     <button aria-pressed="true">Pals</button>
     <button aria-pressed="false">Line</button>
@@ -409,7 +390,7 @@ function render({ when, boxes, open, finished, first = false }) {
     </summary>
     <ul>${completed.join("")}</ul>
   </details>`
-  return `<!doctype html>
+  const html = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -418,9 +399,7 @@ function render({ when, boxes, open, finished, first = false }) {
 </head>
 <body>
   <header><div><b>${escape(when)}</b>${escape(boxes)}</div>${open.length ? toggle : ""}</header>
-  ${urgent.map(row).join("")}
-  ${work.length ? "<h3>Workstreams</h3>" : ""}
-  ${work.map(row).join("")}
+  ${rows}
   ${completed.length ? done : ""}
   <script>
     const buttons = document.querySelectorAll('button')
@@ -433,7 +412,14 @@ function render({ when, boxes, open, finished, first = false }) {
   </script>
 </body>
 </html>`
+  const links = Array.from(owners.values(), ({ number, link }) => `${number}. ${link}`).join("\n")
+  return { html, links }
 }
 
-if (require.main === module) process.stdout.write(render(JSON.parse(readFileSync(0, "utf8"))))
+const render = (data) => report(data).html
+if (require.main === module) {
+  const result = report(JSON.parse(readFileSync(0, "utf8")))
+  process.stdout.write(process.argv.includes("--report") ? JSON.stringify(result) : result.html)
+}
+render.report = report
 module.exports = render

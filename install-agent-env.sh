@@ -166,7 +166,7 @@ for s in writing-voice unslop leaving-pr-comments writing-for-agents; do
     case "$(readlink "$d/$s" 2>/dev/null)" in "$KIT"/*) rm "$d/$s" ;; esac
   done
 done
-# Codex and Antigravity both read user-global skills from ~/.agents/skills.
+# Codex reads user-global skills from ~/.agents/skills.
 link "$HOME/.claude/skills/writing" "$HOME/.agents/skills/writing"
 link "$HOME/.claude/rules/writing.md" "$HOME/.codex/AGENTS.md"
 # Antigravity's global rules file. Leave agy's own rules alone if someone added them.

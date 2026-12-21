@@ -5,11 +5,12 @@ set -euo pipefail
 main() {
   local script="$1" root="$HOME/.local/share/coder-dotfiles/skills" name dir path
   local skills=(babysit-pr review-replies)
-  local dirs=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills" "$HOME/.agents/skills")
+  # Antigravity only scans .agents/skills at project scope. Use its global config for Gemini.
+  local dirs=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills" "$HOME/.agents/skills" "$HOME/.gemini/config/skills")
 
-  # Refuse conflicts before changing either harness. Codex also reads its own skills directory.
+  # Check alternate skill roots too, so we never shadow an existing personal skill.
   for name in "${skills[@]}"; do
-    for dir in "${dirs[@]}" "${CODEX_HOME:-$HOME/.codex}/skills"; do
+    for dir in "${dirs[@]}" "${CODEX_HOME:-$HOME/.codex}/skills" "$HOME/.gemini/antigravity-cli/skills"; do
       path="$dir/$name"
       if [[ -e "$path" || -L "$path" ]] && [[ ! -L "$path" || "$(readlink "$path")" != "$root/$name" ]]; then
         echo "Kept $path. An existing skill uses this name." >&2
@@ -39,7 +40,7 @@ main() {
       [[ -L "$dir/$name" ]] || ln -s "$root/$name" "$dir/$name"
       cmp "$dir/$name/SKILL.md" "$root/$name/SKILL.md"
     done
-    echo "Installed $name for Claude and Codex."
+    echo "Installed $name for Claude, Codex and Gemini."
   done
 }
 

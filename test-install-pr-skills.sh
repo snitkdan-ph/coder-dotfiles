@@ -26,6 +26,7 @@ check_install() {
   for name in babysit-pr review-replies; do
     cmp "$repo/skills/$name/SKILL.md" "$HOME/.claude/skills/$name/SKILL.md"
     [[ "$HOME/.claude/skills/$name/SKILL.md" -ef "$HOME/.agents/skills/$name/SKILL.md" ]]
+    [[ "$HOME/.claude/skills/$name/SKILL.md" -ef "$HOME/.gemini/config/skills/$name/SKILL.md" ]]
   done
 }
 
@@ -40,15 +41,20 @@ if bash < "$repo/install-pr-skills.sh"; then exit 1; fi
 grep -qx previous "$HOME/.agents/skills/babysit-pr/SKILL.md"
 cmp "$repo/skills/review-replies/SKILL.md" "$HOME/.agents/skills/review-replies/SKILL.md"
 
-# Coder refreshes both copies offline, including on repeated starts.
+# Upgrade an existing Claude and Codex install offline, including on repeated starts.
+unlink "$HOME/.gemini/config/skills/babysit-pr"
+unlink "$HOME/.gemini/config/skills/review-replies"
 bash "$repo/install-pr-skills.sh"
+check_install
 bash "$repo/install-pr-skills.sh"
 check_install
 
-# A conflicting link in one harness must prevent changes to the other.
-export HOME="$tmp/conflict"
-mkdir -p "$HOME/.agents/skills"
-ln -s elsewhere "$HOME/.agents/skills/review-replies"
-if bash "$repo/install-pr-skills.sh"; then exit 1; fi
-[[ $(readlink "$HOME/.agents/skills/review-replies") == elsewhere ]]
-[[ ! -e "$HOME/.claude" ]]
+# A conflict in any harness must leave the other harnesses untouched.
+for dir in .agents/skills .gemini/config/skills .gemini/antigravity-cli/skills; do
+  HOME=$(mktemp -d "$tmp/conflict.XXXXXX")
+  mkdir -p "$HOME/$dir"
+  ln -s elsewhere "$HOME/$dir/review-replies"
+  if bash "$repo/install-pr-skills.sh"; then exit 1; fi
+  [[ $(readlink "$HOME/$dir/review-replies") == elsewhere ]]
+  [[ ! -e "$HOME/.claude" ]]
+done

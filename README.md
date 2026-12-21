@@ -24,8 +24,8 @@ Registered once with `hogli devbox:setup --configure-dotfiles`. Borrows the bubb
   - The Antigravity CLI (`agy`) and the `~/.local/share/agy-t3/agy` shim T3 uses for Pay As You Go. On a box where T3 has never run, T3's settings are seeded to use the shim
   - [grill-with-ui](https://github.com/jasonku09/grill-with-ui) at a pinned commit. [Codex](agent-env/codex-skills/grill-with-ui/SKILL.md) runs the upstream copy in `~/.local/share/codex-grill-with-ui` and waits for browser answers. Claude keeps [its patch](agent-env/patches/grill-with-ui.patch). Both use the [private Tailscale helper](agent-env/skills/grill-with-ui-devbox/scripts/share.sh).
   - `teach` from `snitkdan-ph/learning` and the three ReviewHog skills billing's AGENTS.md asks for, re-fetched from `PostHog/posthog` master on every start
-  - [babysit-pr](skills/babysit-pr/SKILL.md) and [review-replies](skills/review-replies/SKILL.md) for Claude and Codex in every T3 project. See [standalone installation](#pr-skills-on-macos-and-linux).
-  - The user's `writing` skill (`agent-env/skills/writing`), which replaces the kit's `writing-voice`, `unslop`, `leaving-pr-comments` and `writing-for-agents`: their links are removed on every start, the skill is also linked into `~/.agents/skills`, where Codex and Antigravity (`agy`) find it, and `~/.codex/AGENTS.md` and Antigravity's `~/.gemini/GEMINI.md` link to the `writing.md` rule (unless the box already has its own agy global rules). The Mac links `~/.claude/skills/writing` and `~/.claude/rules/writing.md` to this checkout, so edit them here and push
+  - [babysit-pr](skills/babysit-pr/SKILL.md) and [review-replies](skills/review-replies/SKILL.md) for Claude, Codex and Gemini (Antigravity) in every T3 project. See [standalone installation](#pr-skills-on-macos-and-linux).
+  - The user's [writing skill](agent-env/skills/writing/SKILL.md) replaces the kit's `writing-voice`, `unslop`, `leaving-pr-comments` and `writing-for-agents`. Startup removes their links and links the skill into `~/.agents/skills` for Codex. `~/.codex/AGENTS.md` and Antigravity's `~/.gemini/GEMINI.md` link to the [writing rule](agent-env/claude-rules/writing.md) unless the box already has its own global rules. The Mac links `~/.claude/skills/writing` and `~/.claude/rules/writing.md` to this checkout, so edit them here and push
   - Claude rules from `agent-env/claude-rules/`, `skipDangerousModePermissionPrompt` merged into `~/.claude/settings.json`, and the daily `t3-autoupdate.timer` (11:00 UTC) that updates T3 nightly and `agy`
   - Files under `agent-env/` belong to this repo and are rewritten on every start; edit them here, not on a box. Anything else that already exists is kept and noted in the log.
 - `apt-wait.sh`: on a fresh box the template installs the Wiz sensor with apt during startup, and `apt-get update` fails at once on a held lists lock (it ignores `DPkg::Lock::Timeout` there). Both apt users here wait for the locks to be free, then retry.
@@ -179,7 +179,7 @@ Coder runs the [installer](install-pr-skills.sh) at startup. On other machines, 
 curl -fsSL https://raw.githubusercontent.com/snitkdan-ph/coder-dotfiles/main/install-pr-skills.sh | bash
 ```
 
-From a local checkout, `bash install-pr-skills.sh` works offline. Both harnesses link to the same files in `~/.local/share/coder-dotfiles/skills`. The installer stops if another skill already uses either name.
+From a local checkout, `bash install-pr-skills.sh` works offline. Claude, Codex and Gemini link to the same files in `~/.local/share/coder-dotfiles/skills`. Gemini reads the links in `~/.gemini/config/skills`. The installer stops if another skill already uses either name.
 
 In T3, select a skill and paste the PR URL.
 

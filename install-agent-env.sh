@@ -56,12 +56,11 @@ apply_patch() {
   fi
 }
 
-# --- Orchestration kit: planning skills, rules, Bun, login-shell session env ---
+# --- Orchestration kit: Bun and login-shell session env. Select skills below. ---
 clone_at "$KIT_REPO" "$KIT" "$KIT_REV"
 # Our edit: PR comments start with their content, without a callout naming the model.
 apply_patch "$KIT" "$ENV_DIR/patches/orchestration-kit.patch"
 if [ -f "$KIT/install.sh" ]; then
-  sh "$KIT/install.sh" install | grep -v '^current:' || true
   sh "$KIT/scripts/install-bun.sh" || say "Bun install FAILED"
   sh "$KIT/scripts/setup-linux-session.sh" >/dev/null || say "linux session setup FAILED"
 fi
@@ -177,9 +176,9 @@ else
   say "kept Antigravity's own global rules; the writing rule isn't linked for agy"
 fi
 
-# --- teach skill from the learning repo ---
+# --- Only code-review from the kit, plus teach from the learning repo ---
 [ -e "$HOME/learning" ] || { gh repo clone snitkdan-ph/learning "$HOME/learning" -- -q || say "learning clone FAILED"; }
-[ -d "$HOME/learning/skills/teach" ] && link "$HOME/learning/skills/teach" "$HOME/.claude/skills/teach"
+python3 "$SCRIPT_DIR/install-devbox-skills.py" || say "Devbox skills install FAILED"
 
 # --- ReviewHog skills (billing AGENTS.md asks for them), refreshed from PostHog/posthog master ---
 for s in $REVIEW_HOG_SKILLS; do

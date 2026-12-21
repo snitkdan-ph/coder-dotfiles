@@ -13,16 +13,18 @@ cat > curl <<'SH'
 #!/usr/bin/env bash
 set -eu
 name=$(basename "$(dirname "$2")")
-[[ $2 == "https://raw.githubusercontent.com/snitkdan-ph/coder-dotfiles/main/skills/$name/SKILL.md" ]]
+file=$(basename "$2")
+[[ $2 == "https://raw.githubusercontent.com/snitkdan-ph/coder-dotfiles/main/skills/$name/$file" ]]
 [[ $3 == -o ]]
-if [[ $name == pulse && -f fail-download ]]; then exit 22; fi
-cp "$repo/skills/$name/SKILL.md" "$4"
+if [[ $file == render.cjs && -f fail-download ]]; then exit 22; fi
+cp "$repo/skills/$name/$file" "$4"
 SH
 chmod +x curl
 export PATH="$tmp:$PATH"
 
 check_install() {
   local name
+  cmp "$repo/skills/pulse/render.cjs" "$HOME/.agents/skills/pulse/render.cjs"
   for name in babysit-pr review-replies ask-3 triage-pings review-council pulse; do
     cmp "$repo/skills/$name/SKILL.md" "$HOME/.claude/skills/$name/SKILL.md"
     [[ "$HOME/.claude/skills/$name/SKILL.md" -ef "$HOME/.agents/skills/$name/SKILL.md" ]]
@@ -36,14 +38,21 @@ check_install
 
 # A failed final download must leave all previous versions in place.
 touch fail-download
+echo previous > "$HOME/.agents/skills/pulse/render.cjs"
 echo previous > "$HOME/.agents/skills/babysit-pr/SKILL.md"
 if bash < "$repo/install-pr-skills.sh"; then exit 1; fi
 grep -qx previous "$HOME/.agents/skills/babysit-pr/SKILL.md"
+grep -qx previous "$HOME/.agents/skills/pulse/render.cjs"
 cmp "$repo/skills/review-replies/SKILL.md" "$HOME/.agents/skills/review-replies/SKILL.md"
 cmp "$repo/skills/ask-3/SKILL.md" "$HOME/.agents/skills/ask-3/SKILL.md"
 cmp "$repo/skills/triage-pings/SKILL.md" "$HOME/.agents/skills/triage-pings/SKILL.md"
 cmp "$repo/skills/review-council/SKILL.md" "$HOME/.agents/skills/review-council/SKILL.md"
 cmp "$repo/skills/pulse/SKILL.md" "$HOME/.agents/skills/pulse/SKILL.md"
+
+# Upgrade a Markdown-only pulse installation.
+rm "$HOME/.agents/skills/pulse/render.cjs"
+bash "$repo/install-pr-skills.sh"
+check_install
 
 # Upgrade the original three skills offline, including on repeated starts.
 for dir in .claude/skills .agents/skills .gemini/config/skills; do
@@ -52,6 +61,7 @@ for dir in .claude/skills .agents/skills .gemini/config/skills; do
   unlink "$HOME/$dir/pulse"
 done
 rm "$HOME/.local/share/coder-dotfiles/skills/"{triage-pings,review-council,pulse}/SKILL.md
+rm "$HOME/.local/share/coder-dotfiles/skills/pulse/render.cjs"
 unlink "$HOME/.gemini/config/skills/babysit-pr"
 unlink "$HOME/.gemini/config/skills/review-replies"
 bash "$repo/install-pr-skills.sh"

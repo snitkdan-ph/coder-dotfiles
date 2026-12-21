@@ -2,6 +2,16 @@
 # Install shared T3 skills on macOS or Linux. Coder runs this from the checkout.
 set -euo pipefail
 
+stage() {
+  local script="$1" file="$2" destination="$3"
+  if [[ -n "$script" ]]; then
+    cp "$(dirname "$script")/skills/$file" "$destination"
+  else
+    curl -fsSL "https://raw.githubusercontent.com/snitkdan-ph/coder-dotfiles/main/skills/$file" -o "$destination"
+  fi
+  chmod 644 "$destination"
+}
+
 main() {
   local script="$1" root="$HOME/.local/share/coder-dotfiles/skills" name dir path
   local skills=(babysit-pr review-replies ask-3 triage-pings review-council pulse)
@@ -23,17 +33,18 @@ main() {
   tmp=$(mktemp -d "$root/.install.XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
   for name in "${skills[@]}"; do
-    if [[ -n "$script" ]]; then
-      cp "$(dirname "$script")/skills/$name/SKILL.md" "$tmp/$name"
-    else
-      curl -fsSL "https://raw.githubusercontent.com/snitkdan-ph/coder-dotfiles/main/skills/$name/SKILL.md" -o "$tmp/$name"
-    fi
+    stage "$script" "$name/SKILL.md" "$tmp/$name"
     grep -qx "name: $name" "$tmp/$name" || { echo "Invalid $name skill" >&2; return 1; }
   done
 
+  stage "$script" pulse/render.cjs "$tmp/render.cjs"
+  grep -qx 'module.exports = render' "$tmp/render.cjs" || { echo "Invalid pulse renderer" >&2; return 1; }
+
   for name in "${skills[@]}"; do
     mkdir -p "$root/$name"
-    chmod 644 "$tmp/$name"
+    if [[ "$name" == pulse ]]; then
+      mv -f "$tmp/render.cjs" "$root/pulse/render.cjs"
+    fi
     mv -f "$tmp/$name" "$root/$name/SKILL.md"
     for dir in "${dirs[@]}"; do
       mkdir -p "$dir"

@@ -190,7 +190,7 @@ In T3, select a skill alongside your request.
 - [`$babysit-pr`](skills/babysit-pr/SKILL.md) follows CI and review feedback on the current PR or one you link. Add "watch only" for updates without changes. Marking ready and merging each need an explicit request.
 - [`$review-replies`](skills/review-replies/SKILL.md) drafts one reply at a time. Edit, skip or approve the current draft with "post".
 - [`$triage-pings`](skills/triage-pings/SKILL.md) checks Slack, GitHub and T3 on demand for new requests and ones the last Chief of Staff briefing missed. It returns links to one Astra High thread per ask in the Triage group. Use it where the agent can read the briefing history.
-- [`$review-council`](skills/review-council/SKILL.md) gives Gemini 4 Neon High, Opus 5.5 and Fable 5.2 the same change for independent review. The calling agent verifies their findings and ranks them in one report, from blockers to nits.
+- [`$review-council`](skills/review-council/SKILL.md) gives Gemini 4 Neon, Opus 5.5 and Fable 5.2 the same change for independent review, all at High effort. The calling agent verifies their findings and ranks them in one report, from blockers to nits.
 
 ## Rules
 

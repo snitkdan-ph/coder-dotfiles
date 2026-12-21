@@ -4,7 +4,7 @@ set -euo pipefail
 
 main() {
   local script="$1" root="$HOME/.local/share/coder-dotfiles/skills" name dir path
-  local skills=(babysit-pr review-replies ask-3)
+  local skills=(babysit-pr review-replies ask-3 triage-pings review-council)
   # Antigravity only scans .agents/skills at project scope. Use its global config for Gemini.
   local dirs=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills" "$HOME/.agents/skills" "$HOME/.gemini/config/skills")
 

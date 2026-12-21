@@ -24,7 +24,7 @@ Registered once with `hogli devbox:setup --configure-dotfiles`. Borrows the bubb
   - The Antigravity CLI (`agy`) and the `~/.local/share/agy-t3/agy` shim T3 uses for Pay As You Go. On a box where T3 has never run, T3's settings are seeded to use the shim
   - [grill-with-ui](https://github.com/jasonku09/grill-with-ui) at a pinned commit. [Codex](agent-env/codex-skills/grill-with-ui/SKILL.md) runs the upstream copy in `~/.local/share/codex-grill-with-ui` and waits for browser answers. Claude keeps [its patch](agent-env/patches/grill-with-ui.patch). Both use the [private Tailscale helper](agent-env/skills/grill-with-ui-devbox/scripts/share.sh).
   - `teach` from `snitkdan-ph/learning` and the three ReviewHog skills billing's AGENTS.md asks for, re-fetched from `PostHog/posthog` master on every start
-  - [ask-3](skills/ask-3/SKILL.md), [babysit-pr](skills/babysit-pr/SKILL.md) and [review-replies](skills/review-replies/SKILL.md) for Claude, Codex and Gemini (Antigravity) in every T3 project. See [standalone installation](#t3-skills-on-macos-and-linux).
+  - [Shared T3 skills](#t3-skills-on-macos-and-linux) for Claude, Codex and Gemini (Antigravity) in every T3 project.
   - The user's [writing skill](agent-env/skills/writing/SKILL.md) replaces the kit's `writing-voice`, `unslop`, `leaving-pr-comments` and `writing-for-agents`. Startup removes their links and links the skill into `~/.agents/skills` for Codex. `~/.codex/AGENTS.md` and Antigravity's `~/.gemini/GEMINI.md` link to the [writing rule](agent-env/claude-rules/writing.md) unless the box already has its own global rules. The Mac links `~/.claude/skills/writing` and `~/.claude/rules/writing.md` to this checkout, so edit them here and push
   - Claude rules from `agent-env/claude-rules/`, `skipDangerousModePermissionPrompt` merged into `~/.claude/settings.json`, and the daily `t3-autoupdate.timer` (11:00 UTC) that updates T3 nightly and `agy`
   - Files under `agent-env/` belong to this repo and are rewritten on every start; edit them here, not on a box. Anything else that already exists is kept and noted in the log.
@@ -186,9 +186,11 @@ From a local checkout, `bash install-pr-skills.sh` works offline. Claude, Codex 
 
 In T3, select a skill alongside your request.
 
-- `$ask-3` checks the facts, asks three questions with recommendations in one round, then uses your answers to continue the task.
-- `$babysit-pr` follows CI and review feedback on the current PR or one you link. Add "watch only" for updates without changes. Marking ready and merging each need an explicit request.
-- `$review-replies` drafts one reply at a time. Edit, skip or approve the current draft with "post".
+- [`$ask-3`](skills/ask-3/SKILL.md) checks the facts, asks three questions with recommendations in one round, then uses your answers to continue the task.
+- [`$babysit-pr`](skills/babysit-pr/SKILL.md) follows CI and review feedback on the current PR or one you link. Add "watch only" for updates without changes. Marking ready and merging each need an explicit request.
+- [`$review-replies`](skills/review-replies/SKILL.md) drafts one reply at a time. Edit, skip or approve the current draft with "post".
+- [`$triage-pings`](skills/triage-pings/SKILL.md) checks Slack, GitHub and T3 on demand for new requests and ones the last Chief of Staff briefing missed. It returns links to one Astra High thread per ask in the Triage group. Use it where the agent can read the briefing history.
+- [`$review-council`](skills/review-council/SKILL.md) gives Gemini 4 Neon High, Opus 5.5 and Fable 5.2 the same change for independent review. The calling agent verifies their findings and ranks them in one report, from blockers to nits.
 
 ## Rules
 

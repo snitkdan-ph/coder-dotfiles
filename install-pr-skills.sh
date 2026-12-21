@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Install just the PR skills on macOS or Linux. Coder runs this from the checkout.
+# Install shared T3 skills on macOS or Linux. Coder runs this from the checkout.
 set -euo pipefail
 
 main() {
   local script="$1" root="$HOME/.local/share/coder-dotfiles/skills" name dir path
-  local skills=(babysit-pr review-replies)
+  local skills=(babysit-pr review-replies ask-3)
   # Antigravity only scans .agents/skills at project scope. Use its global config for Gemini.
   local dirs=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills" "$HOME/.agents/skills" "$HOME/.gemini/config/skills")
 

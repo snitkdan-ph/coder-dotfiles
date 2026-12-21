@@ -142,7 +142,7 @@ apply_patch "$GWU" "$ENV_DIR/patches/grill-with-ui.patch"
 [ -d "$GWU/.git" ] && link "$GWU" "$HOME/.claude/skills/grill-with-ui"
 
 # --- Skills and rules this repository owns (rewritten every start) ---
-bash "$SCRIPT_DIR/install-pr-skills.sh" || say "PR skills install failed"
+bash "$SCRIPT_DIR/install-pr-skills.sh" || say "Shared skills install failed"
 for skill in "$ENV_DIR"/skills/*/; do
   dest="$HOME/.claude/skills/$(basename "$skill")"
   [ -L "$dest" ] && { say "kept $dest (a link)"; continue; }

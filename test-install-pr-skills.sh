@@ -15,7 +15,7 @@ set -eu
 name=$(basename "$(dirname "$2")")
 [[ $2 == "https://raw.githubusercontent.com/snitkdan-ph/coder-dotfiles/main/skills/$name/SKILL.md" ]]
 [[ $3 == -o ]]
-if [[ $name == review-replies && -f fail-download ]]; then exit 22; fi
+if [[ $name == ask-3 && -f fail-download ]]; then exit 22; fi
 cp "$repo/skills/$name/SKILL.md" "$4"
 SH
 chmod +x curl
@@ -23,7 +23,7 @@ export PATH="$tmp:$PATH"
 
 check_install() {
   local name
-  for name in babysit-pr review-replies; do
+  for name in babysit-pr review-replies ask-3; do
     cmp "$repo/skills/$name/SKILL.md" "$HOME/.claude/skills/$name/SKILL.md"
     [[ "$HOME/.claude/skills/$name/SKILL.md" -ef "$HOME/.agents/skills/$name/SKILL.md" ]]
     [[ "$HOME/.claude/skills/$name/SKILL.md" -ef "$HOME/.gemini/config/skills/$name/SKILL.md" ]]
@@ -34,14 +34,19 @@ check_install() {
 bash < "$repo/install-pr-skills.sh"
 check_install
 
-# A failed second download must leave both previous versions in place.
+# A failed final download must leave all previous versions in place.
 touch fail-download
 echo previous > "$HOME/.agents/skills/babysit-pr/SKILL.md"
 if bash < "$repo/install-pr-skills.sh"; then exit 1; fi
 grep -qx previous "$HOME/.agents/skills/babysit-pr/SKILL.md"
 cmp "$repo/skills/review-replies/SKILL.md" "$HOME/.agents/skills/review-replies/SKILL.md"
+cmp "$repo/skills/ask-3/SKILL.md" "$HOME/.agents/skills/ask-3/SKILL.md"
 
-# Upgrade an existing Claude and Codex install offline, including on repeated starts.
+# Upgrade an existing two-skill install offline, including on repeated starts.
+for dir in .claude/skills .agents/skills .gemini/config/skills; do
+  unlink "$HOME/$dir/ask-3"
+done
+rm "$HOME/.local/share/coder-dotfiles/skills/ask-3/SKILL.md"
 unlink "$HOME/.gemini/config/skills/babysit-pr"
 unlink "$HOME/.gemini/config/skills/review-replies"
 bash "$repo/install-pr-skills.sh"
@@ -50,11 +55,11 @@ bash "$repo/install-pr-skills.sh"
 check_install
 
 # A conflict in any harness must leave the other harnesses untouched.
-for dir in .agents/skills .gemini/config/skills .gemini/antigravity-cli/skills; do
+for dir in .agents/skills .gemini/config/skills .gemini/antigravity-cli/skills .codex/skills; do
   HOME=$(mktemp -d "$tmp/conflict.XXXXXX")
   mkdir -p "$HOME/$dir"
-  ln -s elsewhere "$HOME/$dir/review-replies"
+  ln -s elsewhere "$HOME/$dir/ask-3"
   if bash "$repo/install-pr-skills.sh"; then exit 1; fi
-  [[ $(readlink "$HOME/$dir/review-replies") == elsewhere ]]
+  [[ $(readlink "$HOME/$dir/ask-3") == elsewhere ]]
   [[ ! -e "$HOME/.claude" ]]
 done

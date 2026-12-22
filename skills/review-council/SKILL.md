@@ -1,6 +1,6 @@
 ---
 name: review-council
-description: Have Gemini 4 Neon, Claude Opus 5.5 and Claude Fable 5.2 independently review the same PR or local diff, all at High effort. Use when the user asks for a review council or these three reviewers. Return one verified, ranked report, including minor suggestions.
+description: Have Gemini 4 Neon, Claude Opus 5.6 and Claude Fable 5.2 independently review the same PR or local diff, all at High effort. Use when the user asks for a review council or these three reviewers. Return one verified, ranked report, including minor suggestions.
 ---
 
 # Review council
@@ -20,7 +20,7 @@ Use T3's `orchestrator_capabilities` before the first delegation in the thread. 
 | Reviewer | Driver | Model | Target options |
 |---|---|---|---|
 | Gemini 4 Neon | `antigravity` | `gemini-4-neon` | `{"thought_level":"high"}` |
-| Claude Opus 5.5 | `claudeAgent` | `claude-opus-5-5` | `{"effort":"high"}` |
+| Claude Opus 5.6 | `claudeAgent` | `claude-opus-5-6` | `{"effort":"high"}` |
 | Claude Fable 5.2 | `claudeAgent` | `claude-fable-5-2` | `{"effort":"high"}` |
 
 Pass each options object explicitly in `target.options`. Verify High in each delegation response. If a provider cannot honor High, report the review as partial and name the affected model.

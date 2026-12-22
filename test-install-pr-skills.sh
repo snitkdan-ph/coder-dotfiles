@@ -25,7 +25,7 @@ export PATH="$tmp:$PATH"
 check_install() {
   local name
   cmp "$repo/skills/pulse/render.cjs" "$HOME/.agents/skills/pulse/render.cjs"
-  for name in babysit-pr review-replies ask-3 triage-pings review-council pulse; do
+  for name in babysit-pr review-replies ask-3 triage-pings review-council spin-off pulse; do
     cmp "$repo/skills/$name/SKILL.md" "$HOME/.claude/skills/$name/SKILL.md"
     [[ "$HOME/.claude/skills/$name/SKILL.md" -ef "$HOME/.agents/skills/$name/SKILL.md" ]]
     [[ "$HOME/.claude/skills/$name/SKILL.md" -ef "$HOME/.gemini/config/skills/$name/SKILL.md" ]]
@@ -70,7 +70,7 @@ bash "$repo/install-pr-skills.sh"
 check_install
 
 # A conflict in any harness must leave the other harnesses untouched.
-for name in ask-3 triage-pings review-council pulse; do
+for name in ask-3 triage-pings review-council spin-off pulse; do
   for dir in .agents/skills .claude/skills .gemini/config/skills .gemini/antigravity-cli/skills .codex/skills; do
     HOME=$(mktemp -d "$tmp/conflict.XXXXXX")
     mkdir -p "$HOME/$dir"

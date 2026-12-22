@@ -1,0 +1,22 @@
+---
+name: spin-off
+description: Launch or reuse a separate T3 worker thread from its coordinator when the user asks to spin off work, including a spike in its own thread. Keep Pulse ownership and return the result to the coordinator. Excludes ordinary investigations, native subagents and reviews that use delegated tasks.
+---
+
+# Spin off a thread
+
+Use this for a user-requested separate T3 thread. A request to investigate something alone stays in the current thread. Preserve the user's scope, model, effort, workspace and permissions.
+
+## Launch from the owner
+
+1. Get the current environment and thread from `t3_environment_links` and `t3_thread_list`. Verify the origin with `t3_thread_read`. If another coordinator owns the request, route the authorized brief to that verified coordinator with `t3_thread_send` and have it use this skill. Stop here after routing. If ownership is ambiguous, ask. Pulse follows the actual sender of the initial message.
+2. Check the coordinator's prior links and open T3 threads on the relevant boxes. Read likely matches and compare the goal, repo, branch or PR, and owner. Reuse the matching worker for follow-ups unless the user wants a fresh one. Avoid sending a duplicate instruction to a busy worker. A later message cannot reassign ownership.
+3. For a new worker, call `t3_thread_launch` directly from the coordinator. Supply the title, a nonempty `message`, `notifyOnCompletion: true` and a stable `clientRequestId` unique to this launch. Send the goal, relevant context and links, constraints, completion checks and expected result in that first message. Have the worker finish with findings, evidence and any decision left. Keep the worker's link in the coordinator.
+4. Honor the target environment and project. Use T3's workspace strategy for code changes. Honor a requested base, use the local base for unpublished dependencies, otherwise start independent work from the remote default with `startFromOrigin: true` (local default without a remote). For a read-only spike the project root usually suffices. Let T3 set sender and lineage fields. Launching an empty thread then sending a brief loses the launch association.
+5. After a timeout, check `t3_thread_list` with the same request ID on the target. A miss can still be in flight. Retry only with the identical launch and ID.
+
+## Verify and report
+
+Read the returned thread on its target with `afterPosition: -1` and `limit: 1`. Verify the initial agent-created MCP message belongs to this launch. Compare its `senderThreadId` locally or its linked sender's environment and thread IDs across boxes when exposed. If missing or mismatched, report ownership as unverified alongside the existing link. Never relaunch to fix tracking. Only claim a Pulse status you can observe.
+
+Return the exact T3 `link` to the coordinator. On T3's first-run completion notice, read the result, verify the outcome and summarize what changed or remains blocked there. The notice is best effort. On a later status request, check the worker directly. Leave settlement and external actions to the user's instructions.

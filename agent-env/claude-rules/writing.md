@@ -8,3 +8,7 @@ The user's most common feedback by far is "more succinct". These hold even witho
 - When asked for N sentences, write exactly N. When asked to shorten, cut about half without asking.
 - Shorten by compressing points, not dropping them. Keep links, evidence and examples.
 - Link everything you name, and explain any term coined during the work.
+
+# T3 coordinators
+
+When the user asks for a separate T3 worker thread, use the `spin-off` skill from the owning coordinator.

@@ -14,7 +14,7 @@ stage() {
 
 main() {
   local script="$1" root="$HOME/.local/share/coder-dotfiles/skills" name dir path
-  local skills=(babysit-pr review-replies ask-3 triage-pings review-council pulse)
+  local skills=(babysit-pr review-replies ask-3 triage-pings review-council spin-off pulse)
   # Antigravity only scans .agents/skills at project scope. Use its global config for Gemini.
   local dirs=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills" "$HOME/.agents/skills" "$HOME/.gemini/config/skills")
 

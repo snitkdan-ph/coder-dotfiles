@@ -187,6 +187,7 @@ From a local checkout, `bash install-pr-skills.sh` works offline. Claude, Codex 
 In T3, select a skill alongside your request.
 
 - [`$ask-3`](skills/ask-3/SKILL.md) checks the facts, asks three questions with recommendations in one round, then uses your answers to continue the task.
+- [`$spin-off`](skills/spin-off/SKILL.md) starts or reuses a separate T3 thread from its coordinator. It checks the launch sender and requests a completion notice. Pulse needs launch-sender support to include standalone workers in the coordinator’s status.
 - [`$pulse`](skills/pulse/SKILL.md) checks T3 across linked boxes on demand. Urgent decisions come first. Expand a workstream for context. Continue in its owner thread using the numbered T3 links below the card. Switch from Pals to Line for simpler icons. Finished work starts collapsed and appears once per conversation, starting with the last 24 hours. The [renderer](skills/pulse/render.cjs) uses Node.js without extra packages. If Node or T3 HTML tools are unavailable, the skill replies in text.
 - [`$babysit-pr`](skills/babysit-pr/SKILL.md) follows CI and review feedback on the current PR or one you link. Add "watch only" for updates without changes. Marking ready and merging each need an explicit request.
 - [`$review-replies`](skills/review-replies/SKILL.md) drafts one reply at a time. Edit, skip or approve the current draft with "post".

@@ -11,14 +11,15 @@
 
 These are taken from drafts the user rewrote.
 
-- First person singular: "I", not "we" or "Billing".
+- Use "I" for the user's work. Use "we" only for a shared action. Check who actually did it before sending.
 - Take a position first, then give the mechanism in two or three plain sentences, then a separate "e.g." line with any jargon glossed in parentheses. Example: "It wouldn't be atomic across streams, but I don't think it needs to be."
 - Name the trade-off plainly ("One con with a single stream is throughput..."), credit a colleague's work by name, and compare with honest hedges ("I think", "seems slightly simpler").
 - For a longer post to teammates, open with a short first-person framing that tags them and sets expectations ("here are my thoughts on X, putting them here since they're rough").
 - Terse notation is fine for structured facts (`Org → account: 1 at a time`).
 - Be candid about your own team's gaps to outsiders ("Some of the gaps are..., but we're actively exploring improvements here").
 - Keep asks open. State the user's real problem, including what they don't know. Don't put the agent's thesis or a proposed engagement in their mouth. Outreach reads like asking for advice ("I want to pick your brain"), not a pitch.
-- No commitments, timelines, promises, decisions or offers the user didn't make ("I'll...", "happy to write it with you", "it's on our list", credit promises). Ask instead.
+- Picture a useful reply. If "yes" would leave you waiting for evidence, ask for it directly. "If you ran the test, could you share the results?"
+- Preserve commitments and uncertainty through every rewrite. Never add an offer, decision, owner or deadline the user didn't give. "Run this by Finance" means ask for their view. Only write "I'll wait for approval" if the user said they'd wait.
 - No filler openers or closers ("Thanks! On your three:", "WDYT?", "Up to you", "Does that match how you see it?", "Let me know"), no "Thanks" sign-off in Slack, and no apologies. Hedges that weaken the ask go. Honest uncertainty stays.
 - Before drafting in a thread, read how the user already wrote there and match it. When the user rewrites a draft, their version is the template for the rest of the thread.
 
@@ -26,7 +27,8 @@ These are taken from drafts the user rewrote.
 
 - One to three sentences: one compact paragraph, or a short lead-in plus a few plain bullets. No headings or section labels in a short post.
 - Tag exactly the people the user names, with real `<@U...>` mentions, and mention no one else. Find ids with `slack_search_users`. Full-name and email searches often come back empty, so try the first name.
-- In team posts, link sparingly, on the key name, and link only the top of a PR stack.
+- Keep related findings and evidence together. When a different person needs to decide, give them a separate question. If the user wants one reply, keep it together and link the longer report.
+- Link sparingly, on the key phrase. Prefer a runnable query or test to a recap or a list of records. Link only the top of a PR stack. Keep requested evidence when shortening.
 - No AI note, disclaimer or "drafted by an agent" line anywhere, including bot and workflow templates. `slack_send_message` appends a "Sent using Claude" footer, so say so when asked to send directly.
 - `slack_send_message_draft` fails with `not_in_channel` if the user hasn't joined the channel.
 

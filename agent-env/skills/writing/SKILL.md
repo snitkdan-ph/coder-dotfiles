@@ -4,13 +4,15 @@ description: >-
   The user's writing guide for anything a person reads: chat replies, Slack and email drafts,
   PR descriptions and review comments, RFCs and docs, status updates, visual pages, and
   prompts or skills for other agents. Use whenever writing, drafting, shortening or
-  rewriting text. Replaces write-like-a-human, writing-voice, unslop, leaving-pr-comments
+  rewriting text. Replaces writing-voice, unslop, leaving-pr-comments
   and writing-for-agents.
 ---
 
 # Writing
 
-This is the user's own writing guide. It comes from about 520 pieces of their feedback to Claude, Codex and Antigravity (Sep-Dec 2026) and from their hand edits of PR text on GitHub. When a repo or another skill asks for `write-like-a-human`, `writing-voice`, `unslop`, `leaving-pr-comments` or `writing-for-agents`, use this skill instead. It covers all of them.
+This guide comes from about 520 pieces of the user's feedback to Claude, Codex and Antigravity (Sep-Dec 2026) and their edits to PR text on GitHub.
+
+Follow the repo's templates and disclosure rules. Use this guide for the user's voice, even when the repo also requires `write-like-a-human`. For messages in the user's name, [drafts.md](drafts.md) takes precedence over the general style and linking advice below.
 
 One principle: "If you can't explain something in simple terms, you don't understand it" (Feynman, allegedly). Write it the way you'd say it out loud to a teammate who didn't watch the work happen.
 
@@ -70,4 +72,6 @@ The rules below apply to everything. Then load the file for what you're writing:
 
 ## Self-check
 
-Read it back as the teammate who wasn't there. Anywhere they would ask "what does that mean?", "check with them on what?" or "where's the link?" is a spot to fix. Then check the length again and cut.
+Read it as a teammate who missed the discussion. If a familiar word could mean two things, name the exact case the evidence supports. For example, say "a 20% discount on the customer account" when "discount" could also mean a discount on prepaid credits. If the source leaves that open, ask which applies.
+
+Check who acts, what they need to decide and where they can verify it. Cut extra words and keep the evidence.

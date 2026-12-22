@@ -60,13 +60,21 @@ main() {
       curl -fsSL https://raw.githubusercontent.com/snitkdan-ph/coder-dotfiles/main/agent-env/claude-rules/writing.md -o "$tmp/rule"
     fi
     grep -qx '# T3 roles' "$tmp/rule" || return 1
-    sed '/^# T3 roles/,$d' "$tmp/rule" > "$tmp/base"
-    sed '$d' "$tmp/base" > "$tmp/original"
-    {
-      cat "$tmp/base"
-      printf '%s\n' '# T3 coordinators' '' 'When the user asks for a separate T3 worker thread, use the `spin-off` skill from the owning coordinator.'
-    } > "$tmp/previous"
-    if [[ ! "$codex" -ef "$rule" ]] || ! { cmp -s "$rule" "$tmp/rule" || cmp -s "$rule" "$tmp/previous" || cmp -s "$rule" "$tmp/original"; }; then
+    # Keep extra sections before the T3 rule. Refuse edits inside it.
+    sed '/^# T3 roles/,$d' "$tmp/rule" | sed '$d' > "$tmp/original"
+    local lines
+    lines=$(awk 'END {print NR}' "$tmp/original")
+    if [[ ! "$codex" -ef "$rule" ]] || ! head -n "$lines" "$rule" | cmp -s - "$tmp/original"; then
+      echo "Expected the shared Claude and Codex rule at $rule. Kept local rules and skills." >&2
+      return 1
+    fi
+    sed -n '/^# T3 roles/,$p' "$tmp/rule" > "$tmp/current"
+    printf '%s\n' '# T3 coordinators' '' 'When the user asks for a separate T3 worker thread, use the `spin-off` skill from the owning coordinator.' > "$tmp/previous"
+    sed -n '/^# T3 /,$p' "$rule" > "$tmp/live"
+    if cmp -s "$tmp/live" "$tmp/previous" || cmp -s "$tmp/live" "$tmp/current"; then
+      sed '/^# T3 /,$d' "$rule" > "$tmp/rule"
+      cat "$tmp/current" >> "$tmp/rule"
+    elif ! cmp -s "$rule" "$tmp/original"; then
       echo "Expected the shared Claude and Codex rule at $rule. Kept local rules and skills." >&2
       return 1
     fi

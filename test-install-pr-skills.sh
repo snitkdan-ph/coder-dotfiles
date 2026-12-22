@@ -87,6 +87,16 @@ bash "$repo/install-pr-skills.sh" --roles-only
 cmp "$source_rule" "$HOME/.codex/AGENTS.md"
 [[ -L "$live" && -L "$HOME/.codex/AGENTS.md" ]]
 grep -qx previous "$HOME/.agents/skills/pulse/SKILL.md"
+# Local instructions between writing and T3 must survive upgrades.
+sed '/^# T3 roles/,$d' "$source_rule" > "$tmp/base"
+printf '%s\n' '# Other instructions' '' 'Keep me.' '' >> "$tmp/base"
+{
+  cat "$tmp/base"
+  printf '%s\n' '# T3 coordinators' '' 'When the user asks for a separate T3 worker thread, use the `spin-off` skill from the owning coordinator.'
+} > "$live"
+bash "$repo/install-pr-skills.sh" --roles-only
+bash "$repo/install-pr-skills.sh" --roles-only
+{ cat "$tmp/base"; sed -n '/^# T3 roles/,$p' "$source_rule"; } | cmp - "$live"
 echo custom >> "$live"
 echo previous > "$HOME/.agents/skills/coordinator/SKILL.md"
 if bash "$repo/install-pr-skills.sh" --roles-only; then exit 1; fi

@@ -69,6 +69,79 @@ summary::-webkit-details-marker {
 .row {
   border-bottom: 1px solid var(--border);
 }
+.entry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.entry:has(details[open]) {
+  align-items: flex-start;
+}
+.entry details {
+  flex: 1;
+  min-width: 0;
+}
+.check {
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  min-height: 44px;
+}
+.row:has(details[open]) .check {
+  margin-top: 10px;
+}
+.check input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--success);
+}
+.checked {
+  background: var(--muted);
+  border-radius: var(--radius);
+  padding: 6px 12px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--soft);
+}
+.checked summary {
+  gap: 8px;
+  min-height: 32px;
+  padding: 0;
+}
+.checked .name {
+  font-size: 13px;
+  color: var(--foreground);
+}
+.checked label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  min-height: 34px;
+  text-decoration: line-through;
+}
+.checked input {
+  accent-color: var(--success);
+}
+.checked button {
+  background: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+}
+.checked textarea {
+  margin-top: 6px;
+  width: 100%;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  border: 1px solid var(--border);
+}
+[hidden] {
+  display: none !important;
+}
 summary:hover .name {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -277,6 +350,7 @@ nav {
   row-gap: 2px;
 }
 button:focus-visible,
+input:focus-visible,
 summary:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
@@ -341,6 +415,67 @@ function escape(value) {
     .replaceAll('"', "&quot;")
 }
 
+// Runs inside the sandboxed card. Only a reply from the user can carry a choice forward.
+function checklist() {
+  const tray = document.querySelector(".checked")
+  const restore = tray.querySelector(".restore")
+  const copy = tray.querySelector("button")
+  const reply = tray.querySelector("textarea")
+  const heading = document.querySelector("h3")
+  const selected = new Map()
+
+  function refresh() {
+    tray.hidden = selected.size === 0
+    tray.querySelector(".count").textContent = String(selected.size)
+    if (heading) heading.hidden = !document.querySelector(".entry.row:not([hidden])")
+    reply.value = "Pulse hide " + JSON.stringify([...selected.values()])
+    reply.hidden = true
+    copy.textContent = "Copy reply"
+  }
+
+  for (const entry of document.querySelectorAll(".entry")) {
+    const input = entry.querySelector("input")
+    const title = entry.querySelector(".name").textContent
+    input.onchange = () => {
+      if (!input.checked) return
+      const label = document.createElement("label")
+      const undo = document.createElement("input")
+      undo.type = "checkbox"
+      undo.checked = true
+      undo.setAttribute("aria-label", "Restore " + title)
+      label.append(undo, title)
+      restore.append(label)
+      selected.set(entry, title)
+      entry.hidden = true
+      refresh()
+      if (input.matches(":focus-visible")) tray.querySelector("summary").focus()
+      undo.onchange = () => {
+        selected.delete(entry)
+        input.checked = false
+        entry.hidden = false
+        label.remove()
+        refresh()
+        input.focus({ preventScroll: true })
+      }
+    }
+  }
+
+  copy.onclick = () => {
+    // The frame may not have clipboard permission. Leave the text selected for manual copy.
+    reply.hidden = false
+    reply.select()
+    try {
+      if (document.execCommand("copy")) {
+        reply.hidden = true
+        copy.textContent = "Copied"
+        copy.focus()
+        return
+      }
+    } catch {}
+    copy.textContent = "Select reply"
+  }
+}
+
 // T3 handles thread links in chat Markdown. HTML frames only route web links.
 function report({ when, boxes, open, finished, first = false }) {
   const owners = new Map()
@@ -357,7 +492,9 @@ function report({ when, boxes, open, finished, first = false }) {
   function row({ title, status, icon, action, time, context, threads }) {
     assert(Object.hasOwn(statuses, status), "Unknown pulse status")
     const [label, tone] = statuses[status]
-    return `<details class="${status === "urgent" ? "urgent" : "row"}">
+    return `<div class="entry ${status === "urgent" ? "urgent" : "row"}">
+    <label class="check"><input type="checkbox" autocomplete="off" aria-label="Check off ${escape(title)}"></label>
+    <details>
     <summary>
       ${art(icon)}
       <span class="copy">
@@ -371,12 +508,24 @@ function report({ when, boxes, open, finished, first = false }) {
       ${chevron}
     </summary>
     <div class="more">${context ? escape(context) + " " : ""}Continue in thread ${ownerNumber(threads)} below.</div>
-  </details>`
+    </details>
+  </div>`
   }
 
   const urgent = open.filter((item) => item.status === "urgent")
   const work = open.filter((item) => item.status !== "urgent")
   const rows = urgent.map(row).join("") + (work.length ? "<h3>Workstreams</h3>" : "") + work.map(row).join("")
+  const checked = `<section class="checked" hidden>
+    <details>
+      <summary>${tick}<span class="name">Checked off</span><span class="count" aria-live="polite"></span>${chevron}</summary>
+      <div class="restore"></div>
+    </details>
+    <div class="line">
+      <span>For future pulses, paste this reply in chat.</span>
+      <button type="button">Copy reply</button>
+    </div>
+    <textarea readonly hidden aria-label="Reply to hide checked items in future pulses"></textarea>
+  </section>`
   const completed = finished.map(
     (item) => `<li>${escape(item.result)} · Thread ${ownerNumber(item.threads)}</li>`,
   )
@@ -399,16 +548,18 @@ function report({ when, boxes, open, finished, first = false }) {
 </head>
 <body>
   <header><div><b>${escape(when)}</b>${escape(boxes)}</div>${open.length ? toggle : ""}</header>
+  ${open.length ? checked : ""}
   ${rows}
   ${completed.length ? done : ""}
   <script>
-    const buttons = document.querySelectorAll('button')
+    const buttons = document.querySelectorAll('nav button')
     buttons.forEach((button, index) => {
       button.onclick = () => {
         document.body.classList.toggle('simple', index === 1)
         buttons.forEach(other => other.setAttribute('aria-pressed', other === button))
       }
     })
+    ${open.length ? ";(" + checklist.toString() + ")()" : ""}
   </script>
 </body>
 </html>`

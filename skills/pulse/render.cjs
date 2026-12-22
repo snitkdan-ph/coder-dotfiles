@@ -415,7 +415,7 @@ function escape(value) {
     .replaceAll('"', "&quot;")
 }
 
-// Runs inside the sandboxed card. Only a reply from the user can carry a choice forward.
+// T3 owns the attachment ID and session state. The sandbox only exchanges row positions.
 function checklist() {
   const tray = document.querySelector(".checked")
   const restore = tray.querySelector(".restore")
@@ -423,6 +423,18 @@ function checklist() {
   const reply = tray.querySelector("textarea")
   const heading = document.querySelector("h3")
   const selected = new Map()
+  const entries = document.querySelectorAll(".entry")
+  const pending = new Set()
+  let connected = false
+
+  function save(index) {
+    if (index >= 1000) return
+    if (!connected) {
+      pending.add(index)
+      return
+    }
+    window.parent.postMessage({ type: "t3:pulse:check:v1", index, checked: selected.has(entries[index]) }, "*")
+  }
 
   function refresh() {
     tray.hidden = selected.size === 0
@@ -433,32 +445,61 @@ function checklist() {
     copy.textContent = "Copy reply"
   }
 
-  for (const entry of document.querySelectorAll(".entry")) {
+  function check(index) {
+    const entry = entries[index]
     const input = entry.querySelector("input")
     const title = entry.querySelector(".name").textContent
-    input.onchange = () => {
-      if (!input.checked) return
-      const label = document.createElement("label")
-      const undo = document.createElement("input")
-      undo.type = "checkbox"
-      undo.checked = true
-      undo.setAttribute("aria-label", "Restore " + title)
-      label.append(undo, title)
-      restore.append(label)
-      selected.set(entry, title)
-      entry.hidden = true
+    const label = document.createElement("label")
+    const undo = document.createElement("input")
+    undo.type = "checkbox"
+    undo.checked = true
+    undo.setAttribute("aria-label", "Restore " + title)
+    label.append(undo, title)
+    restore.append(label)
+    selected.set(entry, title)
+    input.checked = true
+    entry.hidden = true
+    undo.onchange = () => {
+      selected.delete(entry)
+      input.checked = false
+      entry.hidden = false
+      label.remove()
       refresh()
-      if (input.matches(":focus-visible")) tray.querySelector("summary").focus()
-      undo.onchange = () => {
-        selected.delete(entry)
-        input.checked = false
-        entry.hidden = false
-        label.remove()
-        refresh()
-        input.focus({ preventScroll: true })
-      }
+      save(index)
+      input.focus({ preventScroll: true })
     }
   }
+
+  for (const [index, entry] of entries.entries()) {
+    const input = entry.querySelector("input")
+    input.onchange = () => {
+      if (!input.checked) return
+      const focusTray = input.matches(":focus-visible")
+      check(index)
+      refresh()
+      save(index)
+      if (focusTray) tray.querySelector("summary").focus({ preventScroll: true })
+    }
+  }
+
+  function restoreChecks({ source, data }) {
+    if (source !== window.parent || data?.type !== "t3:pulse:restore:v1") return
+    const { checked } = data
+    if (!Array.isArray(checked) || checked.length > 1000) return
+    const limit = Math.min(1000, entries.length)
+    if (!checked.every(i => Number.isInteger(i) && i >= 0 && i < limit)) return
+    window.removeEventListener("message", restoreChecks)
+    connected = true
+    // A click or undo before the host finishes loading wins over its snapshot.
+    for (const index of new Set(checked)) {
+      if (!pending.has(index)) check(index)
+    }
+    for (const index of pending) save(index)
+    pending.clear()
+    tray.querySelector(".scope").textContent = "For future pulses, paste this reply in chat."
+    refresh()
+  }
+  if (window.parent !== window) window.addEventListener("message", restoreChecks)
 
   copy.onclick = () => {
     // The frame may not have clipboard permission. Leave the text selected for manual copy.
@@ -521,7 +562,7 @@ function report({ when, boxes, open, finished, first = false }) {
       <div class="restore"></div>
     </details>
     <div class="line">
-      <span>For future pulses, paste this reply in chat.</span>
+      <span class="scope">Checks reset when you leave. Paste this reply in chat to keep them hidden.</span>
       <button type="button">Copy reply</button>
     </div>
     <textarea readonly hidden aria-label="Reply to hide checked items in future pulses"></textarea>

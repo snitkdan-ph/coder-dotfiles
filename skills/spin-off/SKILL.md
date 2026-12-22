@@ -7,6 +7,8 @@ description: Launch or reuse a separate T3 worker thread from its coordinator wh
 
 Use this for a user-requested separate T3 thread. A request to investigate something alone stays in the current thread. Preserve the user's scope, model, effort, workspace and permissions.
 
+Use the [coordinator skill](../coordinator/SKILL.md) in the owning thread. Keep any Chief of Staff request key and return destination there. The worker reports only to its coordinator. For an authorized follow-up with an existing worker, use the same checkpoints and return rules.
+
 ## Launch from the owner
 
 1. Get the current environment and thread from `t3_environment_links` and `t3_thread_list`. Verify the origin with `t3_thread_read`. If another coordinator owns the request, route the authorized brief to that verified coordinator with `t3_thread_send` and have it use this skill. Stop here after routing. If ownership is ambiguous, ask. Pulse follows the actual sender of the initial message.

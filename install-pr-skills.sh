@@ -14,12 +14,26 @@ stage() {
 
 main() {
   local script="$1" root="$HOME/.local/share/coder-dotfiles/skills" name dir path
-  local skills=(babysit-pr review-replies ask-3 triage-pings review-council spin-off pulse)
+  local skills=(babysit-pr review-replies ask-3 triage-pings review-council chief-of-staff coordinator spin-off pulse)
+  local rule="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/rules/writing.md"
+  local codex="${CODEX_HOME:-$HOME/.codex}/AGENTS.md"
+  local roles_only=false
+  if [[ ${2:-} == --roles-only ]]; then
+    roles_only=true
+    skills=(chief-of-staff coordinator spin-off)
+  elif [[ -n ${2:-} ]]; then
+    echo "Usage: install-pr-skills.sh [--roles-only]" >&2
+    return 1
+  fi
   # Antigravity only scans .agents/skills at project scope. Use its global config for Gemini.
   local dirs=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills" "$HOME/.agents/skills" "$HOME/.gemini/config/skills")
 
   # Check alternate skill roots too, so we never shadow an existing personal skill.
   for name in "${skills[@]}"; do
+    if [[ -L "$root/$name" ]]; then
+      echo "Kept $root/$name. Expected a managed directory." >&2
+      return 1
+    fi
     for dir in "${dirs[@]}" "${CODEX_HOME:-$HOME/.codex}/skills" "$HOME/.gemini/antigravity-cli/skills"; do
       path="$dir/$name"
       if [[ -e "$path" || -L "$path" ]] && [[ ! -L "$path" || "$(readlink "$path")" != "$root/$name" ]]; then
@@ -37,8 +51,29 @@ main() {
     grep -qx "name: $name" "$tmp/$name" || { echo "Invalid $name skill" >&2; return 1; }
   done
 
-  stage "$script" pulse/render.cjs "$tmp/render.cjs"
-  grep -qx 'module.exports = render' "$tmp/render.cjs" || { echo "Invalid pulse renderer" >&2; return 1; }
+  if $roles_only; then
+    # The global rule can be a symlink into a separate checkout on macOS.
+    # Update only known versions, preserving both links and local writing edits.
+    if [[ -n "$script" ]]; then
+      cp "$(dirname "$script")/agent-env/claude-rules/writing.md" "$tmp/rule"
+    else
+      curl -fsSL https://raw.githubusercontent.com/snitkdan-ph/coder-dotfiles/main/agent-env/claude-rules/writing.md -o "$tmp/rule"
+    fi
+    grep -qx '# T3 roles' "$tmp/rule" || return 1
+    sed '/^# T3 roles/,$d' "$tmp/rule" > "$tmp/base"
+    sed '$d' "$tmp/base" > "$tmp/original"
+    {
+      cat "$tmp/base"
+      printf '%s\n' '# T3 coordinators' '' 'When the user asks for a separate T3 worker thread, use the `spin-off` skill from the owning coordinator.'
+    } > "$tmp/previous"
+    if [[ ! "$codex" -ef "$rule" ]] || ! { cmp -s "$rule" "$tmp/rule" || cmp -s "$rule" "$tmp/previous" || cmp -s "$rule" "$tmp/original"; }; then
+      echo "Expected the shared Claude and Codex rule at $rule. Kept local rules and skills." >&2
+      return 1
+    fi
+  else
+    stage "$script" pulse/render.cjs "$tmp/render.cjs"
+    grep -qx 'module.exports = render' "$tmp/render.cjs" || { echo "Invalid pulse renderer" >&2; return 1; }
+  fi
 
   for name in "${skills[@]}"; do
     mkdir -p "$root/$name"
@@ -53,7 +88,13 @@ main() {
     done
     echo "Installed $name for Claude, Codex and Gemini."
   done
+  if $roles_only; then
+    if ! cmp -s "$tmp/rule" "$rule"; then
+      cat "$tmp/rule" > "$rule"
+    fi
+    cmp "$tmp/rule" "$codex"
+  fi
 }
 
 # Inside a function Bash can report "main" as the source when piped.
-main "${BASH_SOURCE[0]:-}"
+main "${BASH_SOURCE[0]:-}" "$@"

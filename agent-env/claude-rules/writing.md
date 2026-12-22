@@ -9,6 +9,6 @@ The user's most common feedback by far is "more succinct". These hold even witho
 - Shorten by compressing points, not dropping them. Keep links, evidence and examples.
 - Link everything you name, and explain any term coined during the work.
 
-# T3 coordinators
+# T3 roles
 
-When the user asks for a separate T3 worker thread, use the `spin-off` skill from the owning coordinator.
+In the designated Chief of Staff thread, load `chief-of-staff`. In a project coordinator, load `coordinator` for project work, handoffs and worker updates. When the user requests a separate T3 worker thread, use `spin-off` from its coordinator. Workers report to their coordinator.

@@ -1,4 +1,4 @@
-// Read one pulse as JSON on stdin. Keep all thread content out of scripts and styles.
+// Read one pulse as JSON on stdin. Use native details for expansion and Pals for workstreams.
 const { readFileSync } = require("node:fs")
 const { strict: assert } = require("node:assert")
 
@@ -11,8 +11,6 @@ body {
   font: 14px/1.4 var(--font-sans);
   color: var(--foreground);
 }
-header,
-nav,
 summary,
 .line,
 .status,
@@ -21,7 +19,6 @@ summary,
   display: flex;
   align-items: center;
 }
-header,
 .line {
   justify-content: space-between;
   gap: 8px;
@@ -34,27 +31,6 @@ header {
 header b {
   color: var(--foreground);
   margin-right: 8px;
-}
-nav {
-  background: var(--muted);
-  border: 1px solid var(--border);
-  padding: 3px;
-  border-radius: 18px;
-}
-button {
-  font: inherit;
-  cursor: pointer;
-  border-radius: 15px;
-  border: 0;
-  padding: 4px 11px;
-  background: none;
-  color: inherit;
-  font-weight: 550;
-}
-button[aria-pressed="true"] {
-  background: var(--card);
-  color: var(--foreground);
-  box-shadow: 0 1px 3px #0002;
 }
 summary {
   list-style: none;
@@ -69,79 +45,6 @@ summary::-webkit-details-marker {
 .row {
   border-bottom: 1px solid var(--border);
 }
-.entry {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.entry:has(details[open]) {
-  align-items: flex-start;
-}
-.entry details {
-  flex: 1;
-  min-width: 0;
-}
-.check {
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  min-height: 44px;
-}
-.row:has(details[open]) .check {
-  margin-top: 10px;
-}
-.check input {
-  width: 17px;
-  height: 17px;
-  margin: 0;
-  cursor: pointer;
-  accent-color: var(--success);
-}
-.checked {
-  background: var(--muted);
-  border-radius: var(--radius);
-  padding: 6px 12px;
-  margin-bottom: 12px;
-  font-size: 12px;
-  color: var(--soft);
-}
-.checked summary {
-  gap: 8px;
-  min-height: 32px;
-  padding: 0;
-}
-.checked .name {
-  font-size: 13px;
-  color: var(--foreground);
-}
-.checked label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  min-height: 34px;
-  text-decoration: line-through;
-}
-.checked input {
-  accent-color: var(--success);
-}
-.checked button {
-  background: var(--card);
-  color: var(--foreground);
-  border: 1px solid var(--border);
-}
-.checked textarea {
-  margin-top: 6px;
-  width: 100%;
-  background: var(--background);
-  color: var(--foreground);
-  font: inherit;
-  border: 1px solid var(--border);
-}
-[hidden] {
-  display: none !important;
-}
 summary:hover .name {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -154,14 +57,6 @@ summary:hover .name {
 }
 .art svg {
   width: 100%;
-}
-.art .thin,
-.simple .art svg:first-child {
-  display: none;
-}
-.simple .art .thin {
-  display: block;
-  width: 23px;
 }
 .copy {
   flex: 1;
@@ -336,9 +231,6 @@ h3 {
 body {
   overflow-wrap: anywhere;
 }
-nav {
-  flex-shrink: 0;
-}
 .urgent + .urgent {
   margin-top: 10px;
 }
@@ -349,8 +241,6 @@ nav {
   flex-wrap: wrap;
   row-gap: 2px;
 }
-button:focus-visible,
-input:focus-visible,
 summary:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
@@ -378,17 +268,8 @@ const art = (name) => {
     lock: `<path fill="${white}" d="M11 22V14a11 11 0 0 1 22 0v8h-6v-8a5 5 0 0 0-10 0v8Z"/><rect x="6" y="17" width="32" height="23" rx="7" fill="${pink}"/>${face(22, 27, 1.14)}<path d="M15 33h14" opacity=".22"/>`,
     binoculars: `<path d="M6 26 11 10q4-5 9 0v4h4v-4q5-5 9 0l5 16Z" fill="${blue}"/><rect x="15" y="18" width="14" height="12" rx="4" fill="${lilac}"/>${[12, 32].map((cx) => `<circle cx="${cx}" cy="26" r="10" fill="${blue}"/><circle cx="${cx}" cy="26" r="7" fill="${white}"/><circle cx="${cx + 1}" cy="26" r="3.5" fill="${ink}"/><circle cx="${cx + 2}" cy="25" r="1.4" stroke="none" fill="white"/>`).join("")}<path d="M19 34q3 4 6 0" fill="none"/>`,
   }
-  const thin = {
-    credit: "M3 7h18v12H3zM3 11h18M6 15h4",
-    mountain: "M2 20 12 4l10 16ZM8 11l4 3 4-3",
-    receipt: "M5 21V3h14v18l-4-2-3 2-3-2zM9 8h6m-6 5h4",
-    clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l4 2",
-    code: "M7 6l-5 6 5 6M17 6l5 6-5 6M14 4l-4 16",
-    lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 15v2",
-    binoculars: "M2 12Q12 -2 22 12Q12 26 2 12M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
-  }
   assert(Object.hasOwn(shape, name), "Unknown pulse icon")
-  return `<span class="art" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none" stroke="${ink}" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">${shape[name]}</svg><svg class="thin" viewBox="0 0 24 24" stroke="currentColor" stroke-linejoin="round" stroke-width="1.7" stroke-linecap="round" fill="none"><path d="${thin[name]}"/></svg></span>`
+  return `<span class="art" aria-hidden="true"><svg viewBox="0 0 44 44" fill="none" stroke="${ink}" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">${shape[name]}</svg></span>`
 }
 
 const chevron =
@@ -415,108 +296,6 @@ function escape(value) {
     .replaceAll('"', "&quot;")
 }
 
-// T3 owns the attachment ID and session state. The sandbox only exchanges row positions.
-function checklist() {
-  const tray = document.querySelector(".checked")
-  const restore = tray.querySelector(".restore")
-  const copy = tray.querySelector("button")
-  const reply = tray.querySelector("textarea")
-  const heading = document.querySelector("h3")
-  const selected = new Map()
-  const entries = document.querySelectorAll(".entry")
-  const pending = new Set()
-  let connected = false
-
-  function save(index) {
-    if (index >= 1000) return
-    if (!connected) {
-      pending.add(index)
-      return
-    }
-    window.parent.postMessage({ type: "t3:pulse:check:v1", index, checked: selected.has(entries[index]) }, "*")
-  }
-
-  function refresh() {
-    tray.hidden = selected.size === 0
-    tray.querySelector(".count").textContent = String(selected.size)
-    if (heading) heading.hidden = !document.querySelector(".entry.row:not([hidden])")
-    reply.value = "Pulse hide " + JSON.stringify([...selected.values()])
-    reply.hidden = true
-    copy.textContent = "Copy reply"
-  }
-
-  function check(index) {
-    const entry = entries[index]
-    const input = entry.querySelector("input")
-    const title = entry.querySelector(".name").textContent
-    const label = document.createElement("label")
-    const undo = document.createElement("input")
-    undo.type = "checkbox"
-    undo.checked = true
-    undo.setAttribute("aria-label", "Restore " + title)
-    label.append(undo, title)
-    restore.append(label)
-    selected.set(entry, title)
-    input.checked = true
-    entry.hidden = true
-    undo.onchange = () => {
-      selected.delete(entry)
-      input.checked = false
-      entry.hidden = false
-      label.remove()
-      refresh()
-      save(index)
-      input.focus({ preventScroll: true })
-    }
-  }
-
-  for (const [index, entry] of entries.entries()) {
-    const input = entry.querySelector("input")
-    input.onchange = () => {
-      if (!input.checked) return
-      const focusTray = input.matches(":focus-visible")
-      check(index)
-      refresh()
-      save(index)
-      if (focusTray) tray.querySelector("summary").focus({ preventScroll: true })
-    }
-  }
-
-  function restoreChecks({ source, data }) {
-    if (source !== window.parent || data?.type !== "t3:pulse:restore:v1") return
-    const { checked } = data
-    if (!Array.isArray(checked) || checked.length > 1000) return
-    const limit = Math.min(1000, entries.length)
-    if (!checked.every(i => Number.isInteger(i) && i >= 0 && i < limit)) return
-    window.removeEventListener("message", restoreChecks)
-    connected = true
-    // A click or undo before the host finishes loading wins over its snapshot.
-    for (const index of new Set(checked)) {
-      if (!pending.has(index)) check(index)
-    }
-    for (const index of pending) save(index)
-    pending.clear()
-    tray.querySelector(".scope").textContent = "For future pulses, paste this reply in chat."
-    refresh()
-  }
-  if (window.parent !== window) window.addEventListener("message", restoreChecks)
-
-  copy.onclick = () => {
-    // The frame may not have clipboard permission. Leave the text selected for manual copy.
-    reply.hidden = false
-    reply.select()
-    try {
-      if (document.execCommand("copy")) {
-        reply.hidden = true
-        copy.textContent = "Copied"
-        copy.focus()
-        return
-      }
-    } catch {}
-    copy.textContent = "Select reply"
-  }
-}
-
 // T3 handles thread links in chat Markdown. HTML frames only route web links.
 function report({ when, boxes, open, finished, first = false }) {
   const owners = new Map()
@@ -533,9 +312,7 @@ function report({ when, boxes, open, finished, first = false }) {
   function row({ title, status, icon, action, time, context, threads }) {
     assert(Object.hasOwn(statuses, status), "Unknown pulse status")
     const [label, tone] = statuses[status]
-    return `<div class="entry ${status === "urgent" ? "urgent" : "row"}">
-    <label class="check"><input type="checkbox" autocomplete="off" aria-label="Check off ${escape(title)}"></label>
-    <details>
+    return `<details class="${status === "urgent" ? "urgent" : "row"}">
     <summary>
       ${art(icon)}
       <span class="copy">
@@ -549,31 +326,15 @@ function report({ when, boxes, open, finished, first = false }) {
       ${chevron}
     </summary>
     <div class="more">${context ? escape(context) + " " : ""}Continue in thread ${ownerNumber(threads)} below.</div>
-    </details>
-  </div>`
+  </details>`
   }
 
   const urgent = open.filter((item) => item.status === "urgent")
   const work = open.filter((item) => item.status !== "urgent")
   const rows = urgent.map(row).join("") + (work.length ? "<h3>Workstreams</h3>" : "") + work.map(row).join("")
-  const checked = `<section class="checked" hidden>
-    <details>
-      <summary>${tick}<span class="name">Checked off</span><span class="count" aria-live="polite"></span>${chevron}</summary>
-      <div class="restore"></div>
-    </details>
-    <div class="line">
-      <span class="scope">Checks reset when you leave. Paste this reply in chat to keep them hidden.</span>
-      <button type="button">Copy reply</button>
-    </div>
-    <textarea readonly hidden aria-label="Reply to hide checked items in future pulses"></textarea>
-  </section>`
   const completed = finished.map(
     (item) => `<li>${escape(item.result)} · Thread ${ownerNumber(item.threads)}</li>`,
   )
-  const toggle = `<nav aria-label="Icon style">
-    <button aria-pressed="true">Pals</button>
-    <button aria-pressed="false">Line</button>
-  </nav>`
   const done = `<details class="done">
     <summary>${tick}<span class="name">Finished ${first ? "in the last 24 hours" : "since last check"}</span>
       <span class="count">${completed.length}</span>${chevron}
@@ -588,20 +349,9 @@ function report({ when, boxes, open, finished, first = false }) {
   <style>${styles}</style>
 </head>
 <body>
-  <header><div><b>${escape(when)}</b>${escape(boxes)}</div>${open.length ? toggle : ""}</header>
-  ${open.length ? checked : ""}
+  <header><b>${escape(when)}</b>${escape(boxes)}</header>
   ${rows}
   ${completed.length ? done : ""}
-  <script>
-    const buttons = document.querySelectorAll('nav button')
-    buttons.forEach((button, index) => {
-      button.onclick = () => {
-        document.body.classList.toggle('simple', index === 1)
-        buttons.forEach(other => other.setAttribute('aria-pressed', other === button))
-      }
-    })
-    ${open.length ? ";(" + checklist.toString() + ")()" : ""}
-  </script>
 </body>
 </html>`
   const links = Array.from(owners.values(), ({ number, link }) => `${number}. ${link}`).join("\n")

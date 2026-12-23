@@ -32,6 +32,57 @@ header b {
   color: var(--foreground);
   margin-right: 8px;
 }
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 12px;
+  background: var(--muted);
+  border-radius: var(--radius);
+}
+.tabs label {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--soft);
+  cursor: pointer;
+  border-radius: calc(var(--radius) - 2px);
+}
+.tabs input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.tabs label:has(:checked) {
+  background: color-mix(in srgb, var(--info) 9%, var(--card));
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--info) 30%, transparent);
+}
+.tabs label:has(:checked) .count {
+  background: color-mix(in srgb, var(--info) 18%, transparent);
+}
+.tabs label:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+}
+.tabs:has([value="turn"]:checked) ~ #rest,
+.tabs:has([value="rest"]:checked) ~ #turn {
+  display: none;
+}
+.empty {
+  color: var(--soft);
+  font-size: 13px;
+  padding: 10px 2px;
+}
 summary {
   list-style: none;
   cursor: pointer;
@@ -135,13 +186,6 @@ details[open] > summary .chev {
 }
 .time svg {
   width: 13px;
-}
-h3 {
-  font-weight: 600;
-  font-size: 12px;
-  margin: 18px 0 3px;
-  color: var(--soft);
-  letter-spacing: 0.02em;
 }
 .done summary {
   min-height: 46px;
@@ -281,7 +325,7 @@ const tick =
 
 const statuses = {
   urgent: ["Time-sensitive", "warning"],
-  decision: ["Your turn", "warning"],
+  decision: [],
   blocked: ["Blocked", "destructive"],
   running: ["Running", "info"],
   watching: ["Watching", "info"],
@@ -318,7 +362,7 @@ function report({ when, boxes, open, finished, first = false }) {
       <span class="copy">
         <span class="line">
           <span class="name">${escape(title)}</span>
-          <span class="status" style="--tone:var(--${tone})">${label}</span>
+          ${label ? `<span class="status" style="--tone:var(--${tone})">${label}</span>` : ""}
         </span>
         <span class="desc">${escape(action)}</span>
         ${time ? `<span class="time">${clock}${escape(time)}</span>` : ""}
@@ -330,8 +374,11 @@ function report({ when, boxes, open, finished, first = false }) {
   }
 
   const urgent = open.filter((item) => item.status === "urgent")
-  const work = open.filter((item) => item.status !== "urgent")
-  const rows = urgent.map(row).join("") + (work.length ? "<h3>Workstreams</h3>" : "") + work.map(row).join("")
+  const decisions = open.filter((item) => item.status === "decision")
+  const work = open.filter((item) => item.status !== "urgent" && item.status !== "decision")
+  // Assign owner numbers in display order, even when the input mixes workstreams.
+  const turnRows = [...urgent, ...decisions].map(row).join("")
+  const restRows = work.map(row).join("")
   const completed = finished.map(
     (item) => `<li>${escape(item.result)} · Thread ${ownerNumber(item.threads)}</li>`,
   )
@@ -341,6 +388,14 @@ function report({ when, boxes, open, finished, first = false }) {
     </summary>
     <ul>${completed.join("")}</ul>
   </details>`
+  const tab = (id, title, count, active) => `<label>
+    <input type="radio" name="view" value="${id}" aria-controls="${id}"${active ? " checked" : ""}>
+    ${title}<span class="count">${count}</span>
+  </label>`
+  const tabs = `<div class="tabs" role="radiogroup" aria-label="Pulse view">
+    ${tab("turn", "Your Turn", urgent.length + decisions.length, !!turnRows)}
+    ${tab("rest", "The Rest", work.length + completed.length, !turnRows)}
+  </div>`
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -350,8 +405,15 @@ function report({ when, boxes, open, finished, first = false }) {
 </head>
 <body>
   <header><b>${escape(when)}</b>${escape(boxes)}</header>
-  ${rows}
-  ${completed.length ? done : ""}
+  ${tabs}
+  <section id="turn" aria-label="Your Turn">
+    ${turnRows || '<p class="empty">No actions waiting on you.</p>'}
+  </section>
+  <section id="rest" aria-label="The Rest">
+    ${restRows}
+    ${completed.length ? done : ""}
+    ${!restRows && !completed.length ? '<p class="empty">No other updates.</p>' : ""}
+  </section>
 </body>
 </html>`
   const links = Array.from(owners.values(), ({ number, link }) => `${number}. ${link}`).join("\n")

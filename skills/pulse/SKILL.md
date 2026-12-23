@@ -17,17 +17,20 @@ Run once when asked. Use only T3 thread and environment reads for evidence. Rend
 
 - In parallel where possible, call `t3_thread_list` on each box with `allProjects: true`, `includeSubagents: false` and `limit: 100`. Pass the box's `environmentId` on remote reads. Follow `nextCursor` even on short pages. Scan all open threads with `settled: false`, then check `settled: true` for recent outcomes. Stop the settled scan once `updatedAt` falls before the boundary of the previous pulse for that box.
 - Skip this pulse's own thread, archived and snoozed work. Fold delegates into their owner using parent activity. Reading a child's final result can mark it delivered. Group duplicate handoffs and notifications by outcome and keep distinct asks separate.
-- If the previous report used a card or only has a timestamp and coverage in text, recheck all unsettled threads for open asks. Otherwise skip unchanged threads unless previously reported open or still active, waiting or failed. Read candidates with `t3_thread_read`, starting with a few recent messages and runs. Follow truncated results with `itemId` and `textOffset`. Read back to the cutoff for multiple outcomes or use `view: "activity"` to resolve ambiguous requests. Check for later answers, retries and explicit holds. A completed run can still leave a decision open. Only count explicit asks or work that needs the user to proceed.
+- Recheck every unsettled owner for open asks, including idle, completed and watching threads. Start with a few recent messages and runs using `t3_thread_read`. Read past routine checks and acknowledgments to the last substantive decision, draft or next step. Follow truncated results with `itemId` and `textOffset`. Read back to the cutoff for multiple outcomes or use `view: "activity"` to resolve ambiguous requests. Check for later answers, retries and explicit holds.
 - For new results, use the actual result message or run completion time in the interval after the previous boundary through this one. Renames, settlement and other metadata changes don't count. Deduplicate by box, thread, run and outcome. For a partially scanned box, show verified open work but defer its completions until a successful scan so its cutoff stays valid. Skip repeated summaries of the same result. Defer events after the boundary to the next pulse.
 
-## Group by workstream
+## Decide whose turn it is
 
-Lead with time-sensitive decisions in deadline order. Then group by workstream, decisions first. Give each row a stable, distinct title (include a PR or ticket number where useful), the next action in one line and any deadline or timed trigger in the user's timezone. Put supporting evidence in the expanded row. Combine related steps, keep independent decisions visible and show each outcome once.
+Classify each distinct next step by who can act now. A T3 form is one signal. A completed run with no pending input can still need the user.
 
-- `urgent` or `decision` for an unanswered question, approval or action. Verify the user still owes it.
-- `blocked` for an unresolved failure or dependency. Name who or what can unblock it. Respect intentional holds without asking again.
-- `running` for active or queued work, including retries. Use `watching` only for a confirmed watch with a meaningful trigger. A PR link alone says nothing about live CI or watches.
-- Keep these open items visible until resolved. Put concrete new results in `finished`, even for settled threads. Skip routine acknowledgments and idle threads.
+**Your Turn** includes `urgent` for time-sensitive user actions in deadline order, then `decision` for other actions the user owes. Name the concrete choice or action up front. Include a draft awaiting post or skip, a promised follow-up, a plan awaiting direction, or a pause the user can clear. If a reviewer is also needed, put the user's decision here and mention the remaining dependency in context. For example, “Clear the bot-comment pause?” belongs here even while approval is pending.
+
+**The Rest** includes `blocked` for dependencies only someone else can resolve, `running` for active or queued work and `watching` for a confirmed watch with a meaningful trigger. A PR link alone says nothing about live CI or watches. Put new results in `finished` once, including settled work.
+
+Before rendering, check each owner for a user action buried under another status. Move that action to Your Turn. Keep independent asks separate, even for the same owner. Once the user has answered, delegated or explicitly deferred an action, leave it off Your Turn unless new evidence requires another decision. Skip routine acknowledgments, speculative opportunities and idle threads with no open work.
+
+Group related work within each tab. Use stable, distinct titles with PR or ticket numbers where useful. Give each row a one-line next action and any deadline or trigger in the user's timezone. Put supporting evidence in the expanded row. Show each outcome once.
 
 ## Choose one place to continue
 
@@ -37,7 +40,7 @@ If ownership is missing or the owner is unavailable, use the active thread holdi
 
 ## Render in T3
 
-Use the bundled [renderer](render.cjs). It uses Pals and collapses finished work. Keep the same mascot for a workstream across pulses. Use `credit` for credits, `mountain` for marketplace, `receipt` for cancellations, `clock` for timing, `code` for engineering, `lock` for permissions and `binoculars` for monitoring. Pick the closest match for new topics.
+Use the bundled [renderer](render.cjs). It opens Your Turn when there are user actions, otherwise The Rest. Finished work starts collapsed under The Rest. Use the same two headings for text fallback. Keep the same Pal for a workstream across pulses. Use `credit` for credits, `mountain` for marketplace, `receipt` for cancellations, `clock` for timing, `code` for engineering, `lock` for permissions and `binoculars` for monitoring. Pick the closest match for new topics.
 
 Pass one JSON object on stdin to `node "$HOME/.local/share/coder-dotfiles/skills/pulse/render.cjs" --report`. Use a quoted heredoc or equivalent safe input. Replace the examples with real data. Put the exact T3 Markdown `link` of the owner first in each `threads` array. Only the first link is used. Omit optional `time` and `context` when empty.
 

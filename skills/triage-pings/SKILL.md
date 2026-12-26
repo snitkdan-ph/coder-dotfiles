@@ -1,6 +1,6 @@
 ---
 name: triage-pings
-description: On request, investigate new and missed pings in Astra High threads, hand the results to their coordinators and settle the Triage threads.
+description: On request, investigate new and missed pings in separate threads, hand the results to their coordinators and settle the Triage threads.
 ---
 
 # Triage pings
@@ -19,8 +19,8 @@ Run only on explicit request, never during a scheduled brief. For a handoff of a
 Group by the outcome requested of the user. Merge a Slack request and GitHub notification for the same review. Split two independent decisions on one PR. Use a short neutral title and a stable key from the originating conversation ID and decision. Carry that key and related source links in the first message. Keep private text and identifiers out of titles.
 
 - Page through `t3_thread_list` with `allProjects` across accessible boxes, including settled and snoozed threads. Reuse the exact `Triage` group id, name and icon. For a new group use one UUID for the batch, a Lucide inbox icon and an unused color. Match existing triage threads by key, source links and request using `t3_thread_read`. Leave unrelated threads alone.
-- For a new ask, call `t3_thread_launch` **without a message** with a stable `clientRequestId` for the ask, `generateTitle: false` and `modelSelection: {"instanceId":"codex","model":"gpt-6.3-astra","options":{"reasoningEffort":"high"}}`. Use the local Codex instance id from T3. Read the new thread. If it inherited a different group, ungroup only that verified empty launch with `t3_thread_group`. Put it in Triage before sending. On retry check the original request id and thread history first. Repair an interrupted launch in place.
-- Reuse the same thread for follow-ups. For unchanged evidence, skip investigation and resume any missing handoff or settlement. Never wake a settled thread for a repeat. For a material change, use `t3_thread_organize` to unsettle the matching Triage thread first. Before sending, verify the group with `t3_thread_read` and Astra High via the launch result or `t3_thread_configure` in read mode. Report a mismatch instead of switching models. Queue the first request or material updates with `t3_thread_send` using `mode: "queue"` and a stable `clientRequestId` derived from the ask and source event IDs.
+- For a new ask, call `t3_thread_launch` **without a message** with a stable `clientRequestId` for the ask and `generateTitle: false`. Set `modelSelection` only when the user chose a model. Read the new thread. If it inherited a different group, ungroup only that verified empty launch with `t3_thread_group`. Put it in Triage before sending. On retry check the original request id and thread history first. Repair an interrupted launch in place.
+- Reuse the same thread for follow-ups. For unchanged evidence, skip investigation and resume any missing handoff or settlement. Never wake a settled thread for a repeat. For a material change, use `t3_thread_organize` to unsettle the matching Triage thread first. Before sending, verify the group with `t3_thread_read`. Leave an existing thread's model as it is. Queue the first request or material updates with `t3_thread_send` using `mode: "queue"` and a stable `clientRequestId` derived from the ask and source event IDs.
 
 ## Inside each thread
 

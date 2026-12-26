@@ -1,0 +1,8 @@
+[Unit]
+Description=Drop idle billing test databases and old mypy caches
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/billing-cleanup
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle

@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily billing test database and mypy cache cleanup
+
+[Timer]
+OnCalendar=*-*-* 10:00:00 UTC
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

@@ -1,11 +1,11 @@
 ---
 name: spin-off
-description: Launch or reuse a separate T3 worker thread from its coordinator when the user asks to spin off work, including a spike in its own thread. Keep Pulse ownership and send progress checkpoints and results back to the coordinator. Excludes ordinary investigations, native subagents and reviews that use delegated tasks.
+description: Launch or reuse a separate T3 worker thread from its coordinator. Coordinators use it by default for the user's requests. Also use it when the user asks to spin off work, including a spike in its own thread. Keep Pulse ownership and send progress checkpoints and results back to the coordinator. Excludes native subagents, delegated tasks and quick answers the coordinator can give itself.
 ---
 
 # Spin off a thread
 
-Use this for a user-requested separate T3 thread. A request to investigate something alone stays in the current thread. Preserve the user's scope, model, effort, workspace and permissions.
+A coordinator uses this by default for the user's requests, as its skill describes. Any other thread uses it only when the user asks for a separate thread. Preserve the user's scope, model, effort, workspace and permissions.
 
 Use the [coordinator skill](../coordinator/SKILL.md) in the owning thread. Keep any Chief of Staff request key and return destination there. The worker reports only to its coordinator. For an authorized follow-up with an existing worker, use the same checkpoints and return rules.
 

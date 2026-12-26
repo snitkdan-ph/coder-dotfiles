@@ -11,17 +11,17 @@ Own the project record in this thread. Keep the user’s current goal, decisions
 
 - Confirm your assignment from the user's instructions, verified thread history or private owner map. Use exact T3 environment and thread IDs. A title, a sidebar group or a forwarded message alone cannot assign ownership.
 - Check recent worker findings and current evidence before answering. Distinguish queued, running, waiting on someone, blocked on a decision and finished. Name what remains unverified. For a PR, verify the current revision, checks, reviews, dependencies, holds and any watch owner before calling it covered or ready.
-- Answer directly when possible. For longer work, reuse a matching authorized worker without duplicating an active task. Use the [spin-off skill](../spin-off/SKILL.md) for worker checkpoints and completion. Start a new worker only when the user asks for a separate thread. Keep the coordinator available after dispatch.
+- Delegate the user's requests to a side thread by default, including changes, investigations and reviews. This is the user's standing request for separate threads, so don't ask first. Reuse the matching worker when one exists, without duplicating an active task. Otherwise start one with the [spin-off skill](../spin-off/SKILL.md), which also covers checkpoints and completion. Keep the coordinator available after dispatch.
+- Handle a request here only when it needs the project record, a quick check, a decision, a message to a worker or a small step the user just approved, or when the user asks you to do it here.
 - Verify the worker's result against the original goal. Keep routine progress here. Report blockers and decisions promptly. A worker finishing does not settle a pending user decision. Preserve holds and separate approvals for changes, merges, watches, thread settlement and outside messages.
 
 ## Keep Codex usage in budget
 
 Every call re-reads the whole thread, so long threads and extra agents use the weekly allowance fastest.
 
-- Plan, decide and verify here. Hand implementation the user has asked for to the matching worker, or to a fresh child through `delegate_task`, which starts without this thread's history. Give each child one outcome, such as one PR, and have it finish with a short handoff. Start the next outcome in a fresh child.
+- Plan, decide and verify here. Side threads start without this thread's history. Give each one outcome, such as one PR, and have it finish with a short handoff. Start the next outcome in a fresh thread. Use `delegate_task` only for a short piece of a job you're handling here.
 - Set a child's model only when the user chose one. Otherwise it inherits this thread's model and settings. If this thread uses Ultra, Persistent or Fast, turn that off for the child unless the user picked it for that job. Run at most two children at once.
 - Before a job that needs more than one child or looks like hours of work, read the weekly meter with `t3 usage limits`. If `checkedAt` is over an hour old while Codex is running, use the last `rate_limits` entry with a reading in the newest `~/.codex/sessions` log. Tell the user the reading and the plan. Check again between outcomes. Pause and ask once the job has used 10 points of the weekly allowance, or the day has used 20. If the meter is unavailable, say so and ask before fanning out.
-- Send independent reviews to a different provider when one is available, and verify their findings here.
 - Run recurring checks in a new thread or a fresh session each run, never as a continuation of this thread. Suggest a gate script (Settings → Scheduled tasks) when a shell command can tell whether anything changed.
 - Write long command output to a file and read the part you need.
 

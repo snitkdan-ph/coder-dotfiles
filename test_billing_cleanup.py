@@ -376,6 +376,16 @@ class DatabaseTest(Case):
         self.assertIn("dropped test_idle", self.run_job())
         self.assertIn("test_noted", self.names())
 
+    def test_keeps_a_database_that_gets_a_comment_during_the_run(self):
+        self.idle("test_idle")
+        job = self.load_job()
+        note = "comment on database test_idle is 'demo for Friday'"
+        job["wait_for_tests"] = lambda *_: self.sql(note) == ""
+        job["clean_databases"](self.container, False)
+        self.assertIn("test_idle", self.names())
+        described = "select shobj_description(oid, 'pg_database') from pg_database where datname = 'test_idle'"
+        self.assertEqual(self.sql(described), "demo for Friday")
+
     def test_an_unreadable_keep_list_during_a_drop_restores_the_name(self):
         self.idle("test_idle")
         job = self.load_job()
@@ -449,6 +459,8 @@ class DatabaseTest(Case):
         for line in ("test_mine, test_other", "^test_mine$", '"test_mine"'):
             self.keep.write_text(f"{line}\n")
             self.assertIn("isn't one name or pattern", self.run_job(code=1))
+        self.keep.write_text("")
+        self.assertIn("is empty", self.run_job(code=1))
         self.assertIn("test_mine", self.names())
 
     def test_a_crash_does_not_hide_use(self):

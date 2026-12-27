@@ -101,10 +101,14 @@ def wait_for_tests(postgres: Postgres, kept: list[str], deadline: float) -> bool
 
 
 def rename(postgres: Postgres, oid: str, old: str, new: str, comment: str) -> None:
-    """Rename this exact database. It fails if anyone is connected, or if `old` is now a different database."""
+    """Rename this exact database and set its comment.
+
+    It fails if anyone is connected, if `old` is now a different database, or if it would replace a person's comment.
+    """
+    free = "" if comment == "null" else "and shobj_description(oid, 'pg_database') is null"
     postgres(f"""begin;
 alter database "{old}" rename to "{new}";
-select 1 / count(*) from pg_database where oid = {oid} and datname = '{new}';
+select 1 / count(*) from pg_database where oid = {oid} and datname = '{new}' {free};
 comment on database "{new}" is {comment};
 commit;""")
 
@@ -147,7 +151,10 @@ def drop(postgres: Postgres, oid: str, name: str, used: str, written: str) -> No
 
 
 def read_keep_list() -> list[str]:
-    lines = [line.split("#")[0].strip() for line in KEEP_FILE.read_text("utf-8-sig").splitlines()]
+    text = KEEP_FILE.read_text("utf-8-sig")
+    if not text.strip():
+        raise RuntimeError(f"no database dropped: {KEEP_FILE} is empty, without even the comment it started with")
+    lines = [line.split("#")[0].strip() for line in text.splitlines()]
     for line in lines:
         if not re.fullmatch(r"[\w.*?!\[\]-]*", line, re.ASCII):
             raise RuntimeError(f"no database dropped: {line!r} in {KEEP_FILE} isn't one name or pattern")

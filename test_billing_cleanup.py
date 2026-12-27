@@ -101,6 +101,7 @@ class CacheTest(Case):
         with open(self.state.with_suffix(".lock"), "w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             self.assertIn("another run is still going", self.run_job(code=1))
+            self.assertIn(f"would remove {old}", self.run_job("--dry-run"))
         self.assertTrue(old.exists())
 
     def test_leaves_symlinks_alone(self):
@@ -117,6 +118,17 @@ class CacheTest(Case):
         self.assertTrue((target / "3.11/a.data.json").exists())
         self.assertTrue((self.home / "dev/linked/.mypy_cache").is_symlink())
         self.assertFalse(inside.exists())
+
+    def test_sees_a_process_through_a_symlinked_folder(self):
+        cache = self.cache("disk/worktrees/project")
+        (self.home / ".t3").symlink_to(self.home / "disk")
+        process = subprocess.Popen(["sleep", "60"], cwd=cache.parent)
+        try:
+            self.assertIn("a process is using", self.run_job())
+        finally:
+            process.kill()
+            process.wait()
+        self.assertTrue(cache.exists())
 
     def test_skips_a_symlinked_root(self):
         cache = self.cache("other/real")
@@ -368,6 +380,24 @@ class DatabaseTest(Case):
         self.keep.write_text("test_mine  # demo data\n", "utf-8-sig")  # Some editors put a byte-order mark first.
         self.assertNotIn("dropped", self.run_job())
         self.assertIn("test_mine", self.names())
+
+    def test_a_keep_list_line_it_cannot_match_means_no_drops(self):
+        self.idle("test_mine")
+        for line in ("test_mine, test_other", "^test_mine$", '"test_mine"'):
+            self.keep.write_text(f"{line}\n")
+            self.assertIn("isn't one name or pattern", self.run_job(code=1))
+        self.assertIn("test_mine", self.names())
+
+    def test_a_crash_does_not_hide_use(self):
+        postgres, usage = load_job()["Postgres"](self.container), load_job()["usage"]
+        self.create("test_idle")
+        self.sql("select pg_stat_reset()", "test_idle")
+        time.sleep(0.6)
+        before = usage(postgres, "test_idle")
+        self.assertEqual(before, usage(postgres, "test_idle"))
+        self.sql("select pg_stat_reset_shared('bgwriter')")  # A crash resets this at once, and the other on first use.
+        time.sleep(0.6)
+        self.assertNotEqual(before, usage(postgres, "test_idle"))
 
     def test_days_the_box_was_off_do_not_count(self):
         self.idle("test_idle")

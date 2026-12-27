@@ -15,12 +15,6 @@ SCRIPT = Path(__file__).parent / "agent-env/billing-cleanup"
 DAY = 86400
 
 
-def load_job():
-    job = {"__name__": "job", "__file__": str(SCRIPT)}
-    exec(compile(SCRIPT.read_text(), str(SCRIPT), "exec"), job)
-    return job
-
-
 class Case(unittest.TestCase):
     container = "billing-cleanup-no-such-container"
 
@@ -42,6 +36,14 @@ class Case(unittest.TestCase):
         )
         self.assertEqual(done.returncode, code, done.stdout + done.stderr)
         return done.stdout
+
+
+    def load_job(self):
+        """The script's functions, with its paths inside the temporary home."""
+        job = {"__name__": "job", "__file__": str(SCRIPT)}
+        with patch.dict(os.environ, HOME=str(self.home)):
+            exec(compile(SCRIPT.read_text(), str(SCRIPT), "exec"), job)
+        return job
 
 
 class CacheTest(Case):
@@ -280,7 +282,7 @@ class DatabaseTest(Case):
         self.assertNotEqual(self.oid("test_idle"), old)
         self.assertNotIn("dropped", self.run_job())
         # The same swap at the last moment, after every check has passed.
-        job = load_job()
+        job = self.load_job()
         with self.assertRaisesRegex(RuntimeError, "division by zero"):
             job["drop"](job["Postgres"](self.container), old, "test_idle", "", "")
         self.assertIn("test_idle", self.names())
@@ -291,7 +293,7 @@ class DatabaseTest(Case):
         client = ["docker", "exec", self.container, "psql", "-U", "posthog_billing", "-d", "test_busy", "-c"]
         session = subprocess.Popen([*client, "select pg_sleep(8)"], stdout=subprocess.DEVNULL)
         time.sleep(0.5)
-        job = load_job()
+        job = self.load_job()
         with self.assertRaisesRegex(RuntimeError, "being accessed by other users"):
             job["drop"](job["Postgres"](self.container), self.oid("test_busy"), "test_busy", "", "")
         session.wait()
@@ -299,7 +301,7 @@ class DatabaseTest(Case):
 
     def test_a_database_used_just_before_the_drop_keeps_its_name(self):
         self.create("test_idle")
-        job = load_job()
+        job = self.load_job()
         postgres = job["Postgres"](self.container)
         used = job["usage"](postgres, "test_idle")
         [[oid, _, _, written]] = job["test_databases"](postgres, self.oid("test_idle"))
@@ -337,7 +339,7 @@ class DatabaseTest(Case):
         client = ["docker", "exec", self.container, "psql", "-U", "posthog_billing", "-d", "test_running", "-c"]
         session = subprocess.Popen([*client, "select pg_sleep(5)"], stdout=subprocess.DEVNULL)
         time.sleep(0.5)
-        job = load_job()
+        job = self.load_job()
         self.assertFalse(job["wait_for_tests"](job["Postgres"](self.container), [], time.time() - 1))
         self.assertTrue(job["wait_for_tests"](job["Postgres"](self.container), ["test_run*"], time.time() - 1))
         session.wait()
@@ -389,7 +391,7 @@ class DatabaseTest(Case):
         self.assertIn("test_mine", self.names())
 
     def test_a_crash_does_not_hide_use(self):
-        postgres, usage = load_job()["Postgres"](self.container), load_job()["usage"]
+        postgres, usage = self.load_job()["Postgres"](self.container), self.load_job()["usage"]
         self.create("test_idle")
         self.sql("select pg_stat_reset()", "test_idle")
         time.sleep(0.6)
@@ -405,6 +407,23 @@ class DatabaseTest(Case):
         self.assertNotIn("dropped", self.run_job())
         self.age_state()
         self.assertIn("dropped test_idle", self.run_job())
+
+    def test_a_run_that_gives_up_keeps_its_history(self):
+        self.idle("test_idle")
+        before = json.loads(self.state.read_text())["databases"]
+        job = self.load_job()
+        job["wait_for_tests"] = lambda *_: False
+        with self.assertRaisesRegex(RuntimeError, "tests were still running"):
+            job["clean_databases"](self.container, False)
+        self.assertEqual(json.loads(self.state.read_text())["databases"], before)
+        self.assertIn("test_idle", self.names())
+
+    def test_a_name_listed_during_the_wait_is_kept(self):
+        self.idle("test_idle")
+        job = self.load_job()
+        job["wait_for_tests"] = lambda *_: self.keep.write_text("test_idle\n")
+        job["clean_databases"](self.container, False)
+        self.assertIn("test_idle", self.names())
 
     def test_no_keep_list_means_no_drops(self):
         self.idle("test_idle")

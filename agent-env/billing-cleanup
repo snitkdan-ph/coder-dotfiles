@@ -311,7 +311,7 @@ def main() -> int:
         f"{'would free' if options.dry_run else 'freed'} {mib(databases)} of databases and {mib(caches)} of mypy caches,"
         f" disk {100 * disk.used / (disk.used + disk.free):.0f}% used"
     )
-    return failed
+    return int(failed)
 
 
 if __name__ == "__main__":

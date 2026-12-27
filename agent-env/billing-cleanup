@@ -1,0 +1,354 @@
+#!/usr/bin/env -S python3 -u
+"""Drop billing test databases unused for 3 days and mypy caches untouched for 7. Run daily by billing-cleanup.timer.
+
+Anything it can't be sure about is kept. `--dry-run` prints what it would remove. Names or patterns in
+~/.config/billing-cleanup/keep.txt are never dropped, and without that file no database is. The first run on a server
+adds the test databases already there, since someone may have set them up on purpose. List any database used as a
+template too, because Postgres doesn't count copying it as use.
+"""
+
+import argparse
+import fcntl
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from fnmatch import fnmatchcase
+from pathlib import Path
+
+DAY = 86400
+DB_IDLE = 3 * DAY
+CACHE_IDLE = 7 * DAY
+LONGEST_GAP = 1.5 * DAY
+TESTS_WAIT = 3600
+HOME = Path.home()
+KEEP_FILE = HOME / ".config/billing-cleanup/keep.txt"
+STATE_FILE = HOME / ".local/state/billing-cleanup/databases.json"
+CACHE_ROOTS = (HOME / "dev", HOME / ".t3/worktrees")
+CACHE_ENTRIES = re.compile(r"\.gitignore|CACHEDIR\.TAG|missing_stubs|\d+\.\d+")
+
+
+class Postgres:
+    def __init__(self, container: str) -> None:
+        self.container = container
+
+    def __call__(self, sql: str, database: str = "postgres") -> list[list[str]]:
+        command = ["docker", "exec", "-i", self.container, "psql", "-XqAt", "-F", "\t", "-v", "ON_ERROR_STOP=1"]
+        command += ["-U", "posthog_billing", "-d", database]
+        done = subprocess.run(command, input=sql, capture_output=True, text=True)
+        if done.returncode:
+            raise RuntimeError(done.stderr.strip())
+        return [line.split("\t") for line in done.stdout.splitlines()]
+
+
+def test_databases(postgres: Postgres, oid: str = "") -> list[list[str]]:
+    """The id, name, size and newest table or index write of each test database we may drop, or of just one.
+
+    One with a comment is left out: a person wrote it, or `drop` did before it was cut off.
+
+    A server restart touches the database's folder and its cache file, not those files. The checkpoint makes Postgres
+    write recent changes to them first.
+    """
+    postgres("checkpoint")
+    only = f"d.oid = {oid}" if oid else "shobj_description(d.oid, 'pg_database') is null"
+    return postgres(rf"""select d.oid, d.datname, pg_database_size(d.oid),
+    coalesce(extract(epoch from max(s.modification)), 0)
+from pg_database d
+left join lateral pg_ls_dir('base/' || d.oid, true, false) f on f ~ '^[0-9]'
+left join lateral pg_stat_file('base/' || d.oid || '/' || f, true) s on true
+where d.datname like 'test\_%' and d.datallowconn and not d.datistemplate and {only} group by 1, 2 order by 2""")
+
+
+def usage(postgres: Postgres, name: str) -> str:
+    """A value that changes when a client uses a table or sequence, or when Postgres loses its counts, as in a crash.
+
+    Autovacuum can change it too, which only delays a drop.
+    """
+    [[count, reset, current]] = postgres(
+        """select coalesce(sum(seq_scan + coalesce(idx_scan, 0) + n_tup_ins + n_tup_upd + n_tup_del), 0)
+        + (select coalesce(sum(heap_blks_read + heap_blks_hit), 0) from pg_statio_user_tables)
+        + (select coalesce(sum(blks_read + blks_hit), 0) from pg_statio_user_sequences),
+    concat_ws('/', (select stats_reset from pg_stat_database where datname = current_database()),
+        (select stats_reset from pg_stat_bgwriter)),
+    current_setting('track_counts')::bool and clock_timestamp() - pg_stat_get_snapshot_timestamp() < interval '1 minute'
+from pg_stat_user_tables""",
+        name,
+    )
+    if current != "t":
+        raise RuntimeError("Postgres isn't updating its usage counters")
+    return f"{count} since {reset}"
+
+
+def mib(size: float) -> str:
+    return f"{size / 2**20:.0f} MiB"
+
+
+def wait_for_tests(postgres: Postgres, kept: list[str], deadline: float) -> bool:
+    """Wait until no client is connected to a test database.
+
+    Kept databases don't count: a long-running service holds one open for weeks, and cleanup would never run.
+    """
+    while True:
+        sessions = postgres(r"select distinct datname from pg_stat_activity where datname like 'test\_%'")
+        if all(any(fnmatchcase(name, pattern) for pattern in kept) for (name,) in sessions):
+            return True
+        if time.time() > deadline:
+            return False
+        time.sleep(15)
+
+
+def rename(postgres: Postgres, oid: str, old: str, new: str, comment: str) -> None:
+    """Rename this exact database and set its comment.
+
+    It fails if anyone is connected, if `old` is now a different database, or if it would replace a person's comment.
+    """
+    free = "" if comment == "null" else "and shobj_description(oid, 'pg_database') is null"
+    postgres(f"""begin;
+alter database "{old}" rename to "{new}";
+select 1 / count(*) from pg_database where oid = {oid} and datname = '{new}' {free};
+comment on database "{new}" is {comment};
+commit;""")
+
+
+def restore_cut_off_drops(postgres: Postgres, kept: list[str]) -> list[str]:
+    """Give databases their names back if an earlier run stopped halfway through dropping them. Returns their ids."""
+    restored = []
+    for oid, name in postgres("""select oid, shobj_description(oid, 'pg_database') from pg_database
+where datname = 'test_dropping_' || oid and shobj_description(oid, 'pg_database') ~ '^test_[A-Za-z0-9_-]+$'"""):
+        if is_kept(f"test_dropping_{oid}", kept):
+            continue
+        try:
+            rename(postgres, oid, f"test_dropping_{oid}", name, "null")
+            restored.append(oid)
+        except RuntimeError as error:
+            print(f"kept test_dropping_{oid}, which was {name}: {error}")
+    return restored
+
+
+def drop(postgres: Postgres, oid: str, name: str, used: str, written: str) -> None:
+    """Drop this exact database, unless someone listed it or used it since we read `used` and `written`.
+
+    Renaming it first keeps new clients out while we check. Its comment holds the old name in case we get cut off.
+    """
+    doomed = f"test_dropping_{oid}"
+    rename(postgres, oid, name, doomed, f"'{name}'")
+    try:
+        time.sleep(1)  # A session's counters can arrive up to half a second after it ends.
+        if usage(postgres, doomed) != used or [row[3] for row in test_databases(postgres, oid)] != [written]:
+            raise RuntimeError("used since the check")
+        if is_kept(name, read_keep_list()):
+            raise RuntimeError("added to the keep list since the check")
+        postgres(f'drop database "{doomed}"')
+    except (RuntimeError, ValueError, OSError) as error:
+        try:
+            rename(postgres, oid, doomed, name, "null")
+        except RuntimeError as undo:
+            raise RuntimeError(f"{error}. It is now called {doomed}: {undo}") from undo
+        raise
+
+
+def read_keep_list() -> list[str]:
+    text = KEEP_FILE.read_text("utf-8-sig")
+    if not text.strip():
+        raise RuntimeError(f"no database dropped: {KEEP_FILE} is empty, without even the comment it started with")
+    lines = [line.split("#")[0].strip() for line in text.splitlines()]
+    for line in lines:
+        if not re.fullmatch(r"[\w.*?!\[\]-]*", line, re.ASCII):
+            raise RuntimeError(f"no database dropped: {line!r} in {KEEP_FILE} isn't one name or pattern")
+    return [line for line in lines if line]
+
+
+def is_kept(name: str, kept: list[str]) -> bool:
+    return any(fnmatchcase(name, pattern) for pattern in kept) or not re.fullmatch(r"test_[\w-]+", name, re.ASCII)
+
+
+def keep_existing(postgres: Postgres, dry_run: bool) -> None:
+    """Add every test database on a server we haven't seen before to the keep list."""
+    text = KEEP_FILE.read_text() if KEEP_FILE.is_file() else ""
+    kept = read_keep_list() if text else []
+    names = postgres(r"select datname from pg_database where datname like 'test\_%' order by 1")
+    found = [name for (name,) in names if not is_kept(name, kept)]
+    for name in found:
+        print(f"{'would keep' if dry_run else 'kept'} {name}: here before the first run, so it goes on the keep list")
+    if dry_run:
+        return
+    added = "" if text.endswith("\n") else "\n"
+    if not text:
+        added = "# Databases on billing-db-1 that billing-cleanup never drops, one name or pattern per line.\n"
+    if found:
+        added += f"# Already here on {time.strftime('%Y-%m-%d')}, before billing-cleanup's first run on this server.\n"
+        added += "# Delete a name to let the job drop that database once it's idle.\n"
+        added += "".join(f"{name}\n" for name in found)
+    KEEP_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with KEEP_FILE.open("a") as file:
+        file.write(added)
+
+
+def save_state(server: str, databases: dict[str, tuple[str, float]]) -> None:
+    partial = STATE_FILE.with_suffix(".tmp")
+    partial.write_text(json.dumps({"server": server, "ran": time.time(), "databases": databases}))
+    partial.replace(STATE_FILE)
+
+
+def clean_databases(container: str, dry_run: bool) -> int:
+    if not shutil.which("docker"):
+        print("databases: skipped, Docker isn't installed")
+        return 0
+    running = subprocess.run(["docker", "ps", "-q", "-f", f"name=^{container}$"], capture_output=True, text=True)
+    if running.returncode:
+        raise RuntimeError(running.stderr.strip())
+    if not running.stdout.strip():
+        print(f"databases: skipped, {container} isn't running")
+        return 0
+    postgres = Postgres(container)
+    server = postgres("select system_identifier from pg_control_system()")[0][0]
+    state = json.loads(STATE_FILE.read_text()) if STATE_FILE.is_file() else {}
+    if state.get("server") != server:
+        keep_existing(postgres, dry_run)
+        if not dry_run:
+            save_state(server, {})
+        return 0
+    if not KEEP_FILE.is_file():
+        raise RuntimeError(f"no database dropped: {KEEP_FILE} is missing")
+    kept = read_keep_list()
+    # After days without a run, such as when the box was off, every database gets its 3 days again.
+    before = state["databases"] if time.time() - state["ran"] < LONGEST_GAP else {}
+    if not dry_run:
+        for oid in restore_cut_off_drops(postgres, kept):
+            before.pop(oid, None)
+    seen: dict[str, tuple[str, float]] = {}
+    freed = 0
+    deadline = time.time() + TESTS_WAIT
+    timed_out = False
+    for oid, name, size, written in test_databases(postgres):
+        if is_kept(name, kept):
+            print(f"kept {name}: on the keep list or an unusual name")
+            continue
+        try:
+            used = usage(postgres, name)
+            before_used, since = before.get(oid, ("", 0.0))
+            if used != before_used:
+                since = time.time()
+            seen[oid] = (used, since)
+            last_used = max(since, float(written))
+            if float(written) <= 0 or time.time() - last_used < DB_IDLE:
+                continue
+            if not dry_run:
+                if not wait_for_tests(postgres, kept, deadline):
+                    timed_out = True
+                    # Keep what we knew about the rest, so their 3 days don't start again.
+                    seen = {**before, **seen}
+                    break
+                drop(postgres, oid, name, used, written)
+                del seen[oid]
+        except RuntimeError as error:
+            print(f"kept {name}: {error}")
+            continue
+        freed += int(size)
+        print(f"{'would drop' if dry_run else 'dropped'} {name}: {mib(int(size))}")
+    if not dry_run:
+        save_state(server, seen)
+    if timed_out:
+        raise RuntimeError(f"stopped after freeing {mib(freed)}, tests were still running after an hour")
+    return freed
+
+
+def in_use(worktree: Path) -> bool:
+    """Whether a process runs in this worktree, has a file in it open or names it in its command line."""
+    paths = b"|".join(re.escape(os.fsencode(path)) for path in (worktree, worktree.resolve()))
+    named = re.compile(rb"(?:" + paths + rb")(?![\w.-])")
+    for process in Path("/proc").glob("[0-9]*"):
+        try:
+            if named.search((process / "cmdline").read_bytes()):
+                return True
+            links = [process / "cwd", *(process / "fd").iterdir()]
+        except OSError:
+            continue  # It exited, or belongs to another user.
+        for link in links:
+            try:
+                if named.search(os.fsencode(os.readlink(link))):
+                    return True
+            except OSError:
+                pass  # It closed this file.
+    return False
+
+
+def fail(error: OSError) -> None:
+    raise error
+
+
+def measure(cache: Path) -> tuple[int, float]:
+    """The cache's size on disk and its newest write."""
+    stats = [cache.lstat()]
+    for folder, folders, files in os.walk(cache, onerror=fail):
+        stats += [os.lstat(os.path.join(folder, name)) for name in folders + files]
+    return sum(stat.st_blocks * 512 for stat in stats), max(stat.st_mtime for stat in stats)
+
+
+def clean_caches(dry_run: bool) -> int:
+    freed = 0
+    for root in CACHE_ROOTS:
+        if root.is_symlink():
+            print(f"skipped {root}: it's a symlink")
+            continue
+        for folder, folders, _ in os.walk(root):
+            found = ".mypy_cache" in folders
+            folders[:] = [name for name in folders if name not in (".mypy_cache", ".git", ".venv", "node_modules")]
+            cache = Path(folder, ".mypy_cache")
+            if not found or cache.is_symlink():
+                continue
+            try:
+                size, written = measure(cache)
+                if time.time() - written < CACHE_IDLE:
+                    continue
+                if not all(CACHE_ENTRIES.fullmatch(entry) for entry in os.listdir(cache)):
+                    print(f"kept {cache}: holds files mypy didn't write")
+                    continue
+                worktree = next((path for path in cache.parents if (path / ".git").exists()), cache.parent)
+                if in_use(worktree):
+                    print(f"kept {cache}: a process is using {worktree}")
+                    continue
+                if not dry_run:
+                    shutil.rmtree(cache)
+            except OSError as error:
+                print(f"kept {cache}: {error}")
+                continue
+            freed += size
+            print(f"{'would remove' if dry_run else 'removed'} {cache}: {mib(size)}")
+    return freed
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--container", default="billing-db-1")
+    options = parser.parse_args()
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    lock = open(STATE_FILE.with_suffix(".lock"), "w")
+    try:
+        if not options.dry_run:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("another run is still going")
+        return 1
+    caches = clean_caches(options.dry_run)
+    failed = False
+    databases = 0
+    try:
+        databases = clean_databases(options.container, options.dry_run)
+    except (RuntimeError, ValueError, OSError) as error:
+        print(f"databases: failed: {error}")
+        failed = True
+    disk = shutil.disk_usage("/")
+    print(
+        f"{'would free' if options.dry_run else 'freed'} {mib(databases)} of databases and {mib(caches)} of mypy caches,"
+        f" disk {100 * disk.used / (disk.used + disk.free):.0f}% used"
+    )
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

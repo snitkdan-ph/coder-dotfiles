@@ -221,11 +221,7 @@ systemctl --user daemon-reload 2>/dev/null && systemctl --user enable --now t3-a
   || say "t3-autoupdate timer enable FAILED"
 
 # --- Daily cleanup of idle billing test databases and old mypy caches (systemd user timer, 10:00 UTC) ---
-KEEP_FILE="$HOME/.config/billing-cleanup/keep.txt"
-if [ ! -e "$KEEP_FILE" ]; then
-  mkdir -p "$(dirname "$KEEP_FILE")"
-  echo "# Databases on billing-db-1 that billing-cleanup never drops, one name or pattern per line." > "$KEEP_FILE"
-fi
+# The job creates its keep list on its first run. Creating one here would let it drop everything after a list is lost.
 install -D -m 755 "$ENV_DIR/billing-cleanup" "$HOME/.local/bin/billing-cleanup"
 for unit in billing-cleanup.service billing-cleanup.timer; do
   install -D -m 644 "$ENV_DIR/systemd/$unit" "$HOME/.config/systemd/user/$unit"

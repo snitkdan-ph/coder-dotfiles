@@ -4,5 +4,7 @@ Description=Drop idle billing test databases and old mypy caches
 [Service]
 Type=oneshot
 ExecStart=%h/.local/bin/billing-cleanup
+# It waits up to an hour for tests. Stop a hung Docker call from blocking every later run.
+TimeoutStartSec=2h
 CPUSchedulingPolicy=idle
 IOSchedulingClass=idle

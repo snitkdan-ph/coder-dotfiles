@@ -1,7 +1,9 @@
 """Run python3 -m unittest test_billing_cleanup. The database tests start their own Postgres container."""
 
+import fcntl
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -11,6 +13,12 @@ from unittest.mock import patch
 
 SCRIPT = Path(__file__).parent / "agent-env/billing-cleanup"
 DAY = 86400
+
+
+def load_job():
+    job = {"__name__": "job", "__file__": str(SCRIPT)}
+    exec(compile(SCRIPT.read_text(), str(SCRIPT), "exec"), job)
+    return job
 
 
 class Case(unittest.TestCase):
@@ -70,6 +78,31 @@ class CacheTest(Case):
         self.assertTrue(all(path.exists() for path in (recent, one_new_file, elsewhere, strange)))
         self.assertTrue((self.home / "dev/old/.git").exists())
 
+    def test_keeps_a_cache_it_cannot_read_in_full(self):
+        cache = self.cache("dev/locked")
+        (cache / "3.11/private").mkdir()
+        self.age(cache, 8)
+        (cache / "3.11/private").chmod(0)
+        self.addCleanup((cache / "3.11/private").chmod, 0o700)
+        self.assertIn(f"kept {cache}", self.run_job())
+        self.assertTrue((cache / "3.11/a.data.json").exists())
+
+    def test_skips_databases_without_docker(self):
+        programs = self.home / "bin"
+        programs.mkdir()
+        for name in ("env", "python3"):
+            (programs / name).symlink_to(shutil.which(name))
+        with patch.dict(os.environ, PATH=str(programs)):
+            self.assertIn("databases: skipped, Docker isn't installed", self.run_job())
+
+    def test_a_second_run_stops_while_one_is_going(self):
+        old = self.cache("dev/old")
+        self.state.parent.mkdir(parents=True)
+        with open(self.state.with_suffix(".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertIn("another run is still going", self.run_job(code=1))
+        self.assertTrue(old.exists())
+
     def test_leaves_symlinks_alone(self):
         target = self.cache("other/real")
         (self.home / "dev/linked").mkdir(parents=True)
@@ -84,6 +117,12 @@ class CacheTest(Case):
         self.assertTrue((target / "3.11/a.data.json").exists())
         self.assertTrue((self.home / "dev/linked/.mypy_cache").is_symlink())
         self.assertFalse(inside.exists())
+
+    def test_skips_a_symlinked_root(self):
+        cache = self.cache("other/real")
+        (self.home / "dev").symlink_to(self.home / "other")
+        self.assertIn("it's a symlink", self.run_job())
+        self.assertTrue(cache.exists())
 
     def test_leaves_worktrees_with_a_process(self):
         by_folder = self.cache("dev/app")
@@ -139,7 +178,8 @@ class DatabaseTest(Case):
         self.sql(f'drop database if exists "{name}"')
         self.sql(f'create database "{name}"')
         self.addCleanup(self.sql, f'drop database if exists "{name}"')
-        self.sql("create table t (id int); insert into t values (1)", name)
+        # Without the vacuum, the first read of a new table also writes to its file.
+        self.sql("create table t (id int); insert into t values (1); vacuum freeze", name)
         time.sleep(0.6)  # Postgres reports a session's counters at most every half second.
 
     def age_files(self, *names, days=4):
@@ -150,18 +190,20 @@ class DatabaseTest(Case):
             script = f"find {folder} -type f -exec touch -t {when} {{}} +"
             subprocess.run(["docker", "exec", "-e", "TZ=UTC", self.container, "sh", "-c", script], check=True)
 
-    def age_state(self, days=4):
+    def age_state(self, days=4, box_was_off=False):
         state = json.loads(self.state.read_text())
-        self.state.write_text(
-            json.dumps({oid: [counters, since - days * DAY] for oid, (counters, since) in state.items()})
-        )
+        state["databases"] = {oid: [used, since - days * DAY] for oid, (used, since) in state["databases"].items()}
+        if box_was_off:
+            state["ran"] -= days * DAY
+        self.state.write_text(json.dumps(state))
 
     def idle(self, *names):
-        """Make these databases look unused for 4 days."""
+        """Make these databases look unused for 4 days, on a server the job already knows."""
+        self.run_job()
         for name in names:
             self.create(name)
-        self.age_files(*names)
         self.run_job()
+        self.age_files(*names)
         self.age_state()
 
     def test_drops_only_idle_test_databases(self):
@@ -196,8 +238,7 @@ class DatabaseTest(Case):
 
     def test_recent_writes_count_even_if_the_counters_do_not_move(self):
         self.idle("test_ddl")
-        self.sql("create table later (id int)", "test_ddl")
-        self.sql("checkpoint")
+        self.sql("alter table t rename column id to number", "test_ddl")
         self.assertNotIn("dropped", self.run_job())
         self.assertIn("test_ddl", self.names())
 
@@ -216,6 +257,7 @@ class DatabaseTest(Case):
         self.sql("select * from t", "test_idle")
         self.assertIsNone(session.poll())
         output, _ = job.communicate(timeout=60)
+        session.wait()
         self.assertIn("kept test_idle: used since the check", output)
         self.assertLessEqual({"test_idle", "test_reused", "test_running"}, self.names())
 
@@ -226,10 +268,9 @@ class DatabaseTest(Case):
         self.assertNotEqual(self.oid("test_idle"), old)
         self.assertNotIn("dropped", self.run_job())
         # The same swap at the last moment, after every check has passed.
-        job = {"__name__": "job", "__file__": str(SCRIPT)}
-        exec(compile(SCRIPT.read_text(), str(SCRIPT), "exec"), job)
+        job = load_job()
         with self.assertRaisesRegex(RuntimeError, "division by zero"):
-            job["drop"](job["Postgres"](self.container), old, "test_idle")
+            job["drop"](job["Postgres"](self.container), old, "test_idle", "", "")
         self.assertIn("test_idle", self.names())
         self.assertNotIn(f"test_dropping_{old}", self.names())
 
@@ -238,12 +279,29 @@ class DatabaseTest(Case):
         client = ["docker", "exec", self.container, "psql", "-U", "posthog_billing", "-d", "test_busy", "-c"]
         session = subprocess.Popen([*client, "select pg_sleep(8)"], stdout=subprocess.DEVNULL)
         time.sleep(0.5)
-        job = {"__name__": "job", "__file__": str(SCRIPT)}
-        exec(compile(SCRIPT.read_text(), str(SCRIPT), "exec"), job)
+        job = load_job()
         with self.assertRaisesRegex(RuntimeError, "being accessed by other users"):
-            job["drop"](job["Postgres"](self.container), self.oid("test_busy"), "test_busy")
+            job["drop"](job["Postgres"](self.container), self.oid("test_busy"), "test_busy", "", "")
         session.wait()
         self.assertIn("test_busy", self.names())
+
+    def test_a_database_used_just_before_the_drop_keeps_its_name(self):
+        self.create("test_idle")
+        job = load_job()
+        postgres = job["Postgres"](self.container)
+        used = job["usage"](postgres, "test_idle")
+        [[oid, _, _, written]] = job["test_databases"](postgres, self.oid("test_idle"))
+        self.sql("select * from t", "test_idle")
+        with self.assertRaisesRegex(RuntimeError, "used since the check"):
+            job["drop"](postgres, oid, "test_idle", used, written)
+        self.assertIn("test_idle", self.names())
+
+    def test_a_statistics_reset_does_not_hide_use(self):
+        self.idle("test_idle")
+        self.sql("select pg_stat_reset()", "test_idle")
+        self.sql("select * from t", "test_idle")  # One read, so the count is back to what the job last saw.
+        time.sleep(0.6)
+        self.assertNotIn("dropped", self.run_job())
 
     def test_finishes_a_drop_that_was_cut_off(self):
         self.idle("test_idle")
@@ -267,11 +325,56 @@ class DatabaseTest(Case):
         client = ["docker", "exec", self.container, "psql", "-U", "posthog_billing", "-d", "test_running", "-c"]
         session = subprocess.Popen([*client, "select pg_sleep(5)"], stdout=subprocess.DEVNULL)
         time.sleep(0.5)
-        job = {"__name__": "job", "__file__": str(SCRIPT)}
-        exec(compile(SCRIPT.read_text(), str(SCRIPT), "exec"), job)
+        job = load_job()
         self.assertFalse(job["wait_for_tests"](job["Postgres"](self.container), [], time.time() - 1))
         self.assertTrue(job["wait_for_tests"](job["Postgres"](self.container), ["test_run*"], time.time() - 1))
         session.wait()
+
+    def test_keeps_what_was_there_before_the_job(self):
+        self.keep.unlink()
+        self.create("test_set_up_by_hand")
+        self.age_files("test_set_up_by_hand")
+        self.assertIn("would keep test_set_up_by_hand", self.run_job("--dry-run"))
+        self.assertFalse(self.keep.exists() or self.state.exists())
+        self.assertIn("kept test_set_up_by_hand", self.run_job())
+        self.assertIn("test_set_up_by_hand", self.keep.read_text().splitlines())
+        self.idle("test_later")
+        self.assertIn("dropped test_later", self.run_job())
+        self.assertIn("test_set_up_by_hand", self.names())
+
+    def test_a_new_server_starts_over_and_adds_to_the_keep_list(self):
+        self.keep.write_text("# mine\ntest_keep_*")  # No newline at the end.
+        self.idle("test_idle", "test_keep_me")
+        state = json.loads(self.state.read_text())
+        self.state.write_text(json.dumps({**state, "server": "another server"}))
+        self.assertNotIn("dropped", self.run_job())
+        lines = self.keep.read_text().splitlines()
+        self.assertEqual(lines[:2], ["# mine", "test_keep_*"])
+        self.assertIn("test_idle", lines)
+        self.assertNotIn("test_keep_me", lines)
+
+    def test_keeps_databases_when_the_usage_counters_are_off(self):
+        self.idle("test_idle")
+        self.addCleanup(self.sql, "select pg_reload_conf()")
+        self.addCleanup(self.sql, "alter system reset track_counts")
+        self.sql("alter system set track_counts = off")
+        self.sql("select pg_reload_conf()")
+        time.sleep(0.5)
+        self.assertIn("kept test_idle: Postgres isn't updating its usage counters", self.run_job())
+        self.assertIn("test_idle", self.names())
+
+    def test_reads_comments_after_a_name_in_the_keep_list(self):
+        self.idle("test_mine")
+        self.keep.write_text("test_mine  # demo data\n", "utf-8-sig")  # Some editors put a byte-order mark first.
+        self.assertNotIn("dropped", self.run_job())
+        self.assertIn("test_mine", self.names())
+
+    def test_days_the_box_was_off_do_not_count(self):
+        self.idle("test_idle")
+        self.age_state(box_was_off=True)
+        self.assertNotIn("dropped", self.run_job())
+        self.age_state()
+        self.assertIn("dropped test_idle", self.run_job())
 
     def test_no_keep_list_means_no_drops(self):
         self.idle("test_idle")

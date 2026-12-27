@@ -61,12 +61,13 @@ where d.datname like 'test\_%' and d.datallowconn and not d.datistemplate {only}
 
 
 def usage(postgres: Postgres, name: str) -> str:
-    """A value that changes when a client scans or writes a table, or when Postgres loses its counts, as in a crash.
+    """A value that changes when a client uses a table or sequence, or when Postgres loses its counts, as in a crash.
 
     Autovacuum doesn't change it.
     """
     [[count, reset, current]] = postgres(
-        """select coalesce(sum(seq_scan + coalesce(idx_scan, 0) + n_tup_ins + n_tup_upd + n_tup_del), 0),
+        """select coalesce(sum(seq_scan + coalesce(idx_scan, 0) + n_tup_ins + n_tup_upd + n_tup_del), 0)
+        + (select coalesce(sum(blks_read + blks_hit), 0) from pg_statio_user_sequences),
     concat_ws('/', (select stats_reset from pg_stat_database where datname = current_database()),
         (select stats_reset from pg_stat_bgwriter)),
     current_setting('track_counts')::bool and clock_timestamp() - pg_stat_get_snapshot_timestamp() < interval '1 minute'
@@ -96,30 +97,44 @@ def wait_for_tests(postgres: Postgres, kept: list[str], deadline: float) -> bool
         time.sleep(15)
 
 
-def drop(postgres: Postgres, oid: str, name: str, used: str, written: str) -> None:
-    """Drop this exact database, unless something used it since we read `used` and `written`.
+def rename(postgres: Postgres, oid: str, old: str, new: str, comment: str) -> None:
+    """Rename this exact database. It fails if anyone is connected, or if `old` is now a different database."""
+    postgres(f"""begin;
+alter database "{old}" rename to "{new}";
+select 1 / count(*) from pg_database where oid = {oid} and datname = '{new}';
+comment on database "{new}" is {comment};
+commit;""")
 
-    Renaming it first fails if anyone is connected, and keeps new clients out while we check. The rename is undone
-    if it caught another database recreated under the same name, or if this one was used or can't be dropped.
+
+def restore_cut_off_drops(postgres: Postgres) -> None:
+    """Give a database its name back if an earlier run stopped halfway through dropping it."""
+    for oid, name in postgres("""select oid, shobj_description(oid, 'pg_database') from pg_database
+where datname = 'test_dropping_' || oid and shobj_description(oid, 'pg_database') ~ '^test_[A-Za-z0-9_-]+$'"""):
+        try:
+            rename(postgres, oid, f"test_dropping_{oid}", name, "null")
+        except RuntimeError as error:
+            print(f"kept test_dropping_{oid}, which was {name}: {error}")
+
+
+def drop(postgres: Postgres, oid: str, name: str, used: str, written: str) -> None:
+    """Drop this exact database, unless someone listed it or used it since we read `used` and `written`.
+
+    Renaming it first keeps new clients out while we check. Its comment holds the old name in case we get cut off.
     """
     doomed = f"test_dropping_{oid}"
-    # The name is already taken if an earlier run was cut off between the two steps.
-    if name != doomed:
-        postgres(f"""begin;
-alter database "{name}" rename to "{doomed}";
-select 1 / count(*) from pg_database where oid = {oid} and datname = '{doomed}';
-commit;""")
+    rename(postgres, oid, name, doomed, f"'{name}'")
     try:
         time.sleep(1)  # A session's counters can arrive up to half a second after it ends.
         if usage(postgres, doomed) != used or [row[3] for row in test_databases(postgres, oid)] != [written]:
             raise RuntimeError("used since the check")
+        if is_kept(name, read_keep_list()):
+            raise RuntimeError("added to the keep list since the check")
         postgres(f'drop database "{doomed}"')
-    except RuntimeError as error:
-        if name != doomed:
-            try:
-                postgres(f'alter database "{doomed}" rename to "{name}"')
-            except RuntimeError as undo:
-                raise RuntimeError(f"{error}. It is now called {doomed}: {undo}") from undo
+    except (RuntimeError, OSError) as error:
+        try:
+            rename(postgres, oid, doomed, name, "null")
+        except RuntimeError as undo:
+            raise RuntimeError(f"{error}. It is now called {doomed}: {undo}") from undo
         raise
 
 
@@ -139,7 +154,8 @@ def keep_existing(postgres: Postgres, dry_run: bool) -> None:
     """Add every test database on a server we haven't seen before to the keep list."""
     text = KEEP_FILE.read_text() if KEEP_FILE.is_file() else ""
     kept = read_keep_list() if text else []
-    found = [name for _, name, _, _ in test_databases(postgres) if not is_kept(name, kept)]
+    names = postgres(r"select datname from pg_database where datname like 'test\_%' order by 1")
+    found = [name for (name,) in names if not is_kept(name, kept)]
     for name in found:
         print(f"{'would keep' if dry_run else 'kept'} {name}: here before the first run, so it goes on the keep list")
     if dry_run:
@@ -175,6 +191,8 @@ def clean_databases(container: str, dry_run: bool) -> int:
     postgres = Postgres(container)
     server = postgres("select system_identifier from pg_control_system()")[0][0]
     state = json.loads(STATE_FILE.read_text()) if STATE_FILE.is_file() else {}
+    if not dry_run:
+        restore_cut_off_drops(postgres)
     if state.get("server") != server:
         keep_existing(postgres, dry_run)
         if not dry_run:
@@ -193,6 +211,9 @@ def clean_databases(container: str, dry_run: bool) -> int:
         if is_kept(name, kept):
             print(f"kept {name}: on the keep list or an unusual name")
             continue
+        if name.startswith("test_dropping_"):
+            print(f"kept {name}: left by a drop that was cut off")
+            continue
         try:
             used = usage(postgres, name)
             before_used, since = before.get(oid, ("", 0.0))
@@ -208,9 +229,6 @@ def clean_databases(container: str, dry_run: bool) -> int:
                     # Keep what we knew about the rest, so their 3 days don't start again.
                     seen = {**before, **seen}
                     break
-                if is_kept(name, read_keep_list()):
-                    print(f"kept {name}: added to the keep list during the wait")
-                    continue
                 drop(postgres, oid, name, used, written)
                 del seen[oid]
         except RuntimeError as error:
@@ -226,17 +244,18 @@ def clean_databases(container: str, dry_run: bool) -> int:
 
 
 def in_use(worktree: Path) -> bool:
-    """Whether a process runs in this worktree or names it in its command line."""
+    """Whether a process runs in this worktree, has a file in it open or names it in its command line."""
     paths = b"|".join(re.escape(os.fsencode(path)) for path in (worktree, worktree.resolve()))
     named = re.compile(rb"(?:" + paths + rb")(?![\w.-])")
     for process in Path("/proc").glob("[0-9]*"):
-        for entry in ("cmdline", "cwd"):
-            path = process / entry
-            try:
-                if named.search(path.read_bytes() if entry == "cmdline" else os.fsencode(os.readlink(path))):
+        try:
+            if named.search((process / "cmdline").read_bytes()):
+                return True
+            for link in (process / "cwd", *(process / "fd").iterdir()):
+                if named.search(os.fsencode(os.readlink(link))):
                     return True
-            except OSError:
-                pass  # It exited, or belongs to another user.
+        except OSError:
+            pass  # It exited, or belongs to another user.
     return False
 
 

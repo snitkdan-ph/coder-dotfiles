@@ -121,6 +121,18 @@ class CacheTest(Case):
         self.assertTrue((self.home / "dev/linked/.mypy_cache").is_symlink())
         self.assertFalse(inside.exists())
 
+    def test_sees_an_open_file(self):
+        cache = self.cache("dev/open")
+        reader = "import os, time; f = open('3.11/a.data.json'); os.chdir('/'); print(1, flush=True); time.sleep(60)"
+        process = subprocess.Popen(["python3", "-c", reader], cwd=cache, stdout=subprocess.PIPE)
+        process.stdout.readline()
+        try:
+            self.assertIn("a process is using", self.run_job())
+        finally:
+            process.kill()
+            process.communicate()
+        self.assertTrue(cache.exists())
+
     def test_sees_a_process_through_a_symlinked_folder(self):
         cache = self.cache("disk/worktrees/project")
         (self.home / ".t3").symlink_to(self.home / "disk")
@@ -216,6 +228,13 @@ class DatabaseTest(Case):
         self.run_job()
         for name in names:
             self.create(name)
+        self.idle_since_now(*names)
+
+    def idle_since_now(self, *names):
+        self.state.unlink(missing_ok=True)
+        listed = self.keep.read_text()
+        self.run_job()  # The first run on a server adds these to the keep list.
+        self.keep.write_text(listed)
         self.run_job()
         self.age_files(*names)
         self.age_state()
@@ -310,6 +329,15 @@ class DatabaseTest(Case):
             job["drop"](postgres, oid, "test_idle", used, written)
         self.assertIn("test_idle", self.names())
 
+    def test_reading_a_sequence_counts_as_use(self):
+        self.create("test_idle")
+        self.sql("create sequence s", "test_idle")
+        self.idle_since_now("test_idle")
+        self.sql("select last_value from s", "test_idle")
+        time.sleep(0.6)
+        self.age_files("test_idle")
+        self.assertNotIn("dropped", self.run_job())
+
     def test_a_statistics_reset_does_not_hide_use(self):
         self.idle("test_idle")
         self.sql("select pg_stat_reset()", "test_idle")
@@ -317,13 +345,21 @@ class DatabaseTest(Case):
         time.sleep(0.6)
         self.assertNotIn("dropped", self.run_job())
 
-    def test_finishes_a_drop_that_was_cut_off(self):
-        self.idle("test_idle")
-        leftover = f"test_dropping_{self.oid('test_idle')}"
-        self.addCleanup(self.sql, f"drop database if exists {leftover}")
-        self.sql(f"alter database test_idle rename to {leftover}")
-        self.assertIn(f"dropped {leftover}", self.run_job())
-        self.assertNotIn(leftover, self.names())
+    def test_restores_the_name_after_a_drop_that_was_cut_off(self):
+        self.idle("test_idle", "test_taken")
+        job = self.load_job()
+        cut_off = {}
+        for name in ("test_idle", "test_taken"):
+            cut_off[name] = f"test_dropping_{self.oid(name)}"
+            self.addCleanup(self.sql, f"drop database if exists {cut_off[name]}")
+            job["rename"](job["Postgres"](self.container), self.oid(name), name, cut_off[name], f"'{name}'")
+        self.create("test_taken")
+        self.keep.write_text("test_idle\n")
+        output = self.run_job()
+        self.assertIn("kept test_idle", output)
+        self.assertIn(f"kept {cut_off['test_taken']}, which was test_taken", output)
+        self.assertLessEqual({"test_idle", "test_taken", cut_off["test_taken"]}, self.names())
+        self.assertNotIn(cut_off["test_idle"], self.names())
 
     def test_reports_failure_when_docker_or_its_history_is_unreadable(self):
         self.idle("test_idle")
@@ -347,11 +383,13 @@ class DatabaseTest(Case):
     def test_keeps_what_was_there_before_the_job(self):
         self.keep.unlink()
         self.create("test_set_up_by_hand")
-        self.age_files("test_set_up_by_hand")
+        self.create("test_template")
+        self.sql("alter database test_template is_template true allow_connections false")
+        self.addCleanup(self.sql, "alter database test_template is_template false")
         self.assertIn("would keep test_set_up_by_hand", self.run_job("--dry-run"))
         self.assertFalse(self.keep.exists() or self.state.exists())
         self.assertIn("kept test_set_up_by_hand", self.run_job())
-        self.assertIn("test_set_up_by_hand", self.keep.read_text().splitlines())
+        self.assertLessEqual({"test_set_up_by_hand", "test_template"}, set(self.keep.read_text().splitlines()))
         self.idle("test_later")
         self.assertIn("dropped test_later", self.run_job())
         self.assertIn("test_set_up_by_hand", self.names())
@@ -418,10 +456,17 @@ class DatabaseTest(Case):
         self.assertEqual(json.loads(self.state.read_text())["databases"], before)
         self.assertIn("test_idle", self.names())
 
-    def test_a_name_listed_during_the_wait_is_kept(self):
+    def test_a_name_listed_during_the_drop_is_kept(self):
         self.idle("test_idle")
         job = self.load_job()
-        job["wait_for_tests"] = lambda *_: self.keep.write_text("test_idle\n")
+        read = job["test_databases"]
+
+        def list_it_after_the_rename(postgres, oid=""):
+            if f"test_dropping_{oid}" in self.names():
+                self.keep.write_text("test_idle\n")
+            return read(postgres, oid)
+
+        job["test_databases"] = list_it_after_the_rename
         job["clean_databases"](self.container, False)
         self.assertIn("test_idle", self.names())
 

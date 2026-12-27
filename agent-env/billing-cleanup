@@ -45,28 +45,31 @@ class Postgres:
 
 
 def test_databases(postgres: Postgres, oid: str = "") -> list[list[str]]:
-    """Each test database's id, name, size and newest write to a table or index file.
+    """The id, name, size and newest table or index write of each test database we may drop, or of just one.
+
+    One with a comment is left out: a person wrote it, or `drop` did before it was cut off.
 
     A server restart touches the database's folder and its cache file, not those files. The checkpoint makes Postgres
     write recent changes to them first.
     """
     postgres("checkpoint")
-    only = f"and d.oid = {oid}" if oid else ""
+    only = f"d.oid = {oid}" if oid else "shobj_description(d.oid, 'pg_database') is null"
     return postgres(rf"""select d.oid, d.datname, pg_database_size(d.oid),
     coalesce(extract(epoch from max(s.modification)), 0)
 from pg_database d
 left join lateral pg_ls_dir('base/' || d.oid, true, false) f on f ~ '^[0-9]'
 left join lateral pg_stat_file('base/' || d.oid || '/' || f, true) s on true
-where d.datname like 'test\_%' and d.datallowconn and not d.datistemplate {only} group by 1, 2 order by 2""")
+where d.datname like 'test\_%' and d.datallowconn and not d.datistemplate and {only} group by 1, 2 order by 2""")
 
 
 def usage(postgres: Postgres, name: str) -> str:
     """A value that changes when a client uses a table or sequence, or when Postgres loses its counts, as in a crash.
 
-    Autovacuum doesn't change it.
+    Autovacuum can change it too, which only delays a drop.
     """
     [[count, reset, current]] = postgres(
         """select coalesce(sum(seq_scan + coalesce(idx_scan, 0) + n_tup_ins + n_tup_upd + n_tup_del), 0)
+        + (select coalesce(sum(heap_blks_read + heap_blks_hit), 0) from pg_statio_user_tables)
         + (select coalesce(sum(blks_read + blks_hit), 0) from pg_statio_user_sequences),
     concat_ws('/', (select stats_reset from pg_stat_database where datname = current_database()),
         (select stats_reset from pg_stat_bgwriter)),
@@ -106,14 +109,19 @@ comment on database "{new}" is {comment};
 commit;""")
 
 
-def restore_cut_off_drops(postgres: Postgres) -> None:
-    """Give a database its name back if an earlier run stopped halfway through dropping it."""
+def restore_cut_off_drops(postgres: Postgres, kept: list[str]) -> list[str]:
+    """Give databases their names back if an earlier run stopped halfway through dropping them. Returns their ids."""
+    restored = []
     for oid, name in postgres("""select oid, shobj_description(oid, 'pg_database') from pg_database
 where datname = 'test_dropping_' || oid and shobj_description(oid, 'pg_database') ~ '^test_[A-Za-z0-9_-]+$'"""):
+        if is_kept(f"test_dropping_{oid}", kept):
+            continue
         try:
             rename(postgres, oid, f"test_dropping_{oid}", name, "null")
+            restored.append(oid)
         except RuntimeError as error:
             print(f"kept test_dropping_{oid}, which was {name}: {error}")
+    return restored
 
 
 def drop(postgres: Postgres, oid: str, name: str, used: str, written: str) -> None:
@@ -130,7 +138,7 @@ def drop(postgres: Postgres, oid: str, name: str, used: str, written: str) -> No
         if is_kept(name, read_keep_list()):
             raise RuntimeError("added to the keep list since the check")
         postgres(f'drop database "{doomed}"')
-    except (RuntimeError, OSError) as error:
+    except (RuntimeError, ValueError, OSError) as error:
         try:
             rename(postgres, oid, doomed, name, "null")
         except RuntimeError as undo:
@@ -191,8 +199,6 @@ def clean_databases(container: str, dry_run: bool) -> int:
     postgres = Postgres(container)
     server = postgres("select system_identifier from pg_control_system()")[0][0]
     state = json.loads(STATE_FILE.read_text()) if STATE_FILE.is_file() else {}
-    if not dry_run:
-        restore_cut_off_drops(postgres)
     if state.get("server") != server:
         keep_existing(postgres, dry_run)
         if not dry_run:
@@ -203,6 +209,9 @@ def clean_databases(container: str, dry_run: bool) -> int:
     kept = read_keep_list()
     # After days without a run, such as when the box was off, every database gets its 3 days again.
     before = state["databases"] if time.time() - state["ran"] < LONGEST_GAP else {}
+    if not dry_run:
+        for oid in restore_cut_off_drops(postgres, kept):
+            before.pop(oid, None)
     seen: dict[str, tuple[str, float]] = {}
     freed = 0
     deadline = time.time() + TESTS_WAIT
@@ -210,9 +219,6 @@ def clean_databases(container: str, dry_run: bool) -> int:
     for oid, name, size, written in test_databases(postgres):
         if is_kept(name, kept):
             print(f"kept {name}: on the keep list or an unusual name")
-            continue
-        if name.startswith("test_dropping_"):
-            print(f"kept {name}: left by a drop that was cut off")
             continue
         try:
             used = usage(postgres, name)
@@ -251,11 +257,15 @@ def in_use(worktree: Path) -> bool:
         try:
             if named.search((process / "cmdline").read_bytes()):
                 return True
-            for link in (process / "cwd", *(process / "fd").iterdir()):
+            links = [process / "cwd", *(process / "fd").iterdir()]
+        except OSError:
+            continue  # It exited, or belongs to another user.
+        for link in links:
+            try:
                 if named.search(os.fsencode(os.readlink(link))):
                     return True
-        except OSError:
-            pass  # It exited, or belongs to another user.
+            except OSError:
+                pass  # It closed this file.
     return False
 
 

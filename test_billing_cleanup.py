@@ -329,13 +329,20 @@ class DatabaseTest(Case):
             job["drop"](postgres, oid, "test_idle", used, written)
         self.assertIn("test_idle", self.names())
 
-    def test_reading_a_sequence_counts_as_use(self):
-        self.create("test_idle")
-        self.sql("create sequence s", "test_idle")
-        self.idle_since_now("test_idle")
-        self.sql("select last_value from s", "test_idle")
+    def test_reads_that_skip_the_scan_counters_count_as_use(self):
+        reads = {
+            "test_sequence": "select last_value from s",
+            "test_sample": "select * from t tablesample system (100)",
+            "test_row": "select * from t where ctid = '(0,1)'",
+        }
+        for name in reads:
+            self.create(name)
+            self.sql("create sequence s", name)
+        self.idle_since_now(*reads)
+        for name, read in reads.items():
+            self.sql(read, name)
         time.sleep(0.6)
-        self.age_files("test_idle")
+        self.age_files(*reads)
         self.assertNotIn("dropped", self.run_job())
 
     def test_a_statistics_reset_does_not_hide_use(self):
@@ -346,20 +353,36 @@ class DatabaseTest(Case):
         self.assertNotIn("dropped", self.run_job())
 
     def test_restores_the_name_after_a_drop_that_was_cut_off(self):
-        self.idle("test_idle", "test_taken")
+        self.idle("test_idle", "test_taken", "test_listed")
         job = self.load_job()
         cut_off = {}
-        for name in ("test_idle", "test_taken"):
+        for name in ("test_idle", "test_taken", "test_listed"):
             cut_off[name] = f"test_dropping_{self.oid(name)}"
             self.addCleanup(self.sql, f"drop database if exists {cut_off[name]}")
             job["rename"](job["Postgres"](self.container), self.oid(name), name, cut_off[name], f"'{name}'")
         self.create("test_taken")
-        self.keep.write_text("test_idle\n")
+        self.keep.write_text(cut_off["test_listed"] + "\n")
         output = self.run_job()
-        self.assertIn("kept test_idle", output)
         self.assertIn(f"kept {cut_off['test_taken']}, which was test_taken", output)
-        self.assertLessEqual({"test_idle", "test_taken", cut_off["test_taken"]}, self.names())
-        self.assertNotIn(cut_off["test_idle"], self.names())
+        self.assertNotIn("dropped", output)  # A restored database gets its 3 days again.
+        self.assertLessEqual({"test_idle", "test_taken", cut_off["test_taken"], cut_off["test_listed"]}, self.names())
+        self.age_state()
+        self.assertIn("dropped test_idle", self.run_job())
+        self.assertLessEqual({cut_off["test_taken"], cut_off["test_listed"]}, self.names())
+
+    def test_keeps_a_database_with_a_comment(self):
+        self.idle("test_idle", "test_noted")
+        self.sql("comment on database test_noted is 'demo for Friday'")
+        self.assertIn("dropped test_idle", self.run_job())
+        self.assertIn("test_noted", self.names())
+
+    def test_an_unreadable_keep_list_during_a_drop_restores_the_name(self):
+        self.idle("test_idle")
+        job = self.load_job()
+        job["wait_for_tests"] = lambda *_: self.keep.write_bytes(b"\xff\n")
+        with self.assertRaises(ValueError):
+            job["clean_databases"](self.container, False)
+        self.assertIn("test_idle", self.names())
 
     def test_reports_failure_when_docker_or_its_history_is_unreadable(self):
         self.idle("test_idle")

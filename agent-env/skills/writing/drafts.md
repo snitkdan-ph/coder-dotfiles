@@ -11,7 +11,7 @@
 
 These are taken from drafts the user rewrote.
 
-- Use "I" for the user's work. Use "we" only for a shared action. Check who actually did it before sending.
+- Use "I" for the user's work. Use "we" only for a shared action. Check the author of every PR you link before saying who did the work. If a colleague wrote it, name them: "I'm merging a fix Alex made."
 - Take a position first, then give the mechanism in two or three plain sentences, then a separate "e.g." line with any jargon glossed in parentheses. Example: "It wouldn't be atomic across streams, but I don't think it needs to be."
 - Name the trade-off plainly ("One con with a single stream is throughput..."), credit a colleague's work by name, and compare with honest hedges ("I think", "seems slightly simpler").
 - For a longer post to teammates, open with a short first-person framing that tags them and sets expectations ("here are my thoughts on X, putting them here since they're rough").
